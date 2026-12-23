@@ -93,24 +93,25 @@
     {
       "number": 8,
       "title": "Shared management skills, plugins and connectors for Dots",
+      "reported": true,
+      "implementation": "documented",
+      "acceptance": "partial",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json",
+        "https://github.com/nurislamtagirov444-wq/hydrac/tree/beb18d1a372ed1ca319c7e2c2eb55e50ec4117fd/plugins/ssfx-workflow"
+      ],
+      "remaining": "Generic workflow and tool-routing skill source, enrollment/ACK contract and synthetic acceptance scenarios are documented. Source and synthetic review do not establish independently verified installation, authorization, outreach, automated wake, or execution across participants. Practical report delivered; external acceptance remains partial."
+    },
+    {
+      "number": 9,
+      "title": "Event-driven control and monitoring of all authorized Dots",
       "reported": false,
       "implementation": "in_progress",
       "acceptance": "pending",
       "evidence": [
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json"
       ],
-      "remaining": "Started after practical Z7 report; develop shared scoped management controls and verify actual capabilities without claiming independent external execution."
-    },
-    {
-      "number": 9,
-      "title": "Event-driven control and monitoring of all authorized Dots",
-      "reported": false,
-      "implementation": "queued",
-      "acceptance": "pending",
-      "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json"
-      ],
-      "remaining": "After Z7 and Z8; scoped access, independent receipts, route ordinary decisions to D1, mandatory owner confirmations preserved."
+      "remaining": "Started after practical Z8 report; implement scoped event-driven monitoring for authorized participants, distinguish stale or unconfirmed status from verified evidence, preserve mandatory confirmations and reject duplicate or unauthorized actions."
     },
     {
       "number": 10,
