@@ -169,6 +169,47 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(self.read(key=key)["state"], "authorized")
         self.assertIsNone(self.read(key=key)["last_evidence_at"])
 
+    def test_deadline_unknown_cannot_be_resolved_by_late_permission_or_assignment(self):
+        self.register()
+        self.event("auth", "coordinator_assignment", now=101)
+        self.assertEqual(self.read(now=120)["state"], "unknown")
+        self.rejected("invalid_transition", self.event, "late-permission", "confirmed_local_error",
+                      now=120, reason="permission_denied")
+        self.rejected("invalid_transition", self.event, "late-assignment",
+                      "coordinator_assignment", now=120)
+        self.rejected("invalid_transition", self.event, "late-unrelated-ci", "ci_artifact",
+                      now=120, source="checker")
+        # A rejected write leaves the previous evidence/state untouched. A supplemental
+        # report persists the deadline hold but cannot settle the external operation.
+        self.assertEqual(self.read(now=120)["recorded_state"], "authorized")
+        self.event("late-report", "self_report", now=121, source=self.key.participant,
+                   occurred_at=119)
+        held = self.read(now=121)
+        self.assertEqual(held["recorded_state"], "unknown")
+        self.assertEqual(held["reason"], "deadline_missed")
+        self.assertEqual(held["last_evidence_at"], 101)
+        self.assertEqual(held["recommendation"], "reconcile_only")
+        self.event("exact-outcome", "independent_readback", now=122, source="checker")
+        self.assertEqual(self.read(now=122)["state"], "observed")
+
+        # Even a pending attempt cannot be freshly authorized at or after deadline.
+        key = replace(self.key, operation_id="pending-other")
+        self.register(key)
+        self.rejected("invalid_transition", self.event, "after-expiry",
+                      "coordinator_assignment", now=120, key=key)
+        ticket = self.alert(now=120, key=key)
+        self.assertEqual(ticket["recorded_state"], "unknown")
+        self.assertIsNone(ticket["last_evidence_at"])
+        self.assertEqual(ticket["reason"], "deadline_missed")
+        self.rejected("invalid_transition", self.event, "denied-after-alert",
+                      "confirmed_local_error", now=121, key=key, reason="permission_denied")
+        self.event("confirmed-no-execution", "confirmed_local_error", now=122,
+                   key=key, reason="definitive_non_execution")
+        settled = self.read(now=122, key=key)
+        self.assertEqual(settled["state"], "blocked")
+        self.assertEqual(settled["reason"], "definitive_non_execution")
+        self.assertFalse(settled["retry_allowed"])
+
     def test_durable_concurrent_alert_claim_does_not_repeat(self):
         self.register()
         def claim(_):
