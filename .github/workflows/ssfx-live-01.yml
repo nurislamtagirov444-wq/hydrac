@@ -6,6 +6,9 @@ on:
       - ssfx/task_journal.py
       - tests/test_ssfx_task_journal.py
       - tests/test_ssfx_live_project_isolation.py
+      - tests/test_ssfx_live_decode_boundaries.py
+      - ssfx/hq_cli.py
+      - ssfx/final_report.py
 permissions:
   contents: read
 concurrency:
@@ -83,8 +86,8 @@ jobs:
           if result.get("next_unreported")!=expected or result.get("launches_agents") is not False:
               raise SystemExit("journal CLI contract changed")
           files=sorted(Path("tests").glob("test_*.py"))
-          new_required={"test_ssfx_coordination_round","test_ssfx_coordination_view","test_ssfx_coordination_actual","test_ssfx_live_project_isolation"}
-          coordination_minimum={"test_ssfx_coordination_round":16,"test_ssfx_coordination_view":12,"test_ssfx_coordination_actual":6,"test_ssfx_live_project_isolation":3}
+          new_required={"test_ssfx_coordination_round","test_ssfx_coordination_view","test_ssfx_coordination_actual","test_ssfx_live_project_isolation","test_ssfx_live_decode_boundaries"}
+          coordination_minimum={"test_ssfx_coordination_round":16,"test_ssfx_coordination_view":12,"test_ssfx_coordination_actual":6,"test_ssfx_live_project_isolation":3,"test_ssfx_live_decode_boundaries":2}
           for module in ("ssfx/task_journal.py","ssfx/coordination_round.py","ssfx/coordination_view.py"):
               p=Path(module)
               if not p.is_file() or p.is_symlink(): raise SystemExit("Required module missing or unsafe: "+module)
@@ -274,7 +277,7 @@ jobs:
           if prior_count<480: raise SystemExit("Prior Python regression count shrank")
           if set(new_counts)!=new_required or any(new_counts[name]<minimum for name,minimum in coordination_minimum.items()):
               raise SystemExit("Required coordination suite count shrank")
-          if sum(new_counts.values())<37 or prior_count+sum(new_counts.values())<517 or total<517:
+          if sum(new_counts.values())<39 or prior_count+sum(new_counts.values())<519 or total<519:
               raise SystemExit("Prior integrated Python regression count shrank")
           if extra_cases!=584: raise SystemExit("Prior benchmark cases count mismatch")
           print("LIVE01_PYTHON "+json.dumps(dict(prior_named=prior_count,new_named=new_counts,total_named=total,prior_modules=len(required),prior_additional_cases=extra_cases,live_claims=False),sort_keys=True))
