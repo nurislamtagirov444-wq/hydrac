@@ -87,6 +87,13 @@ jobs:
           PY
           # Imports/tests run as the normal runner UID, without inherited secrets, privilege elevation or external network interfaces.
           sudo unshare --net -- /bin/bash -ceu 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i HOME="$3/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 "$4" "$3/check.py"' -- "$(id -u)" "$(id -g)" "$private" "$RUNNER_TEMP/z7env/bin/python"
+      - name: Test documented AniNexus staging adapter without network
+        run: |
+          set -euo pipefail
+          nodebin=$(command -v node)
+          private=$(mktemp -d "$RUNNER_TEMP/z7-node.XXXXXX")
+          mkdir -m 700 "$private/home"
+          sudo unshare --net -- /bin/bash -ceu 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i HOME="$3/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "$4" --test integrations/aninexus/google-stage.test.cjs' -- "$(id -u)" "$(id -g)" "$private" "$nodebin"
       - name: Validate and package the official-documentation plugin
         run: |
           set -euo pipefail

@@ -82,9 +82,10 @@
       "evidence": [
         "https://github.com/nurislamtagirov444-wq/hydrac/issues/8",
         "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51360246569",
-        "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-7997089736"
+        "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-7997089736",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51361825039"
       ],
-      "remaining": "D1 offline CI 166/166; D2 delivered fixture contract and evidence tests. Integrated CI pending; actual paid/subscription account route and applied effort verification remain unconfirmed."
+      "remaining": "D1+D2 integrated 176 offline tests, private docs plugin saved. Additional supported AniNexus staging bridge and GitHub comparative research under verification; live profile reachability and actual effort remain separate acceptance blockers."
     },
     {
       "number": 8,
@@ -96,6 +97,17 @@
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json"
       ],
       "remaining": "Queued by owner. Do not start before Z7 is complete and reported."
+    },
+    {
+      "number": 9,
+      "title": "Event-driven control and monitoring of all authorized Dots",
+      "reported": false,
+      "implementation": "queued",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json"
+      ],
+      "remaining": "After Z7 and Z8; scoped access, independent receipts, route ordinary decisions to D1, mandatory owner confirmations preserved."
     }
   ],
   "separate_projects": [
