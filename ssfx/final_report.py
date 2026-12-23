@@ -17,7 +17,8 @@ import re
 import stat
 import unicodedata
 
-from .hq_cli import journal_rows
+from .final_audit import validate_final_audit
+from .hq_cli import source
 
 
 FULL = "multibrain-full-report.html"
@@ -29,9 +30,9 @@ _REPO = "https://github.com/nurislamtagirov444-wq/hydrac/"
 _SEG = r"[A-Za-z0-9._-]{1,160}"
 _PUBLIC_PATH = re.compile(
     r"(?:commit/[0-9a-f]{40}|(?:blob|tree)/" + _SEG + r"(?:/" + _SEG +
-    r"){0,30}|(?:issues|pull)/[1-9][0-9]{0,18}(?:#issuecomment-[1-9][0-9]{0,18})?"
-    r"|actions/runs/[1-9][0-9]{0,18}(?:/(?:job|artifacts)/[1-9][0-9]{0,18})?"
-    r"|actions/artifacts/[1-9][0-9]{0,18})\Z",
+    r"){0,30}(?:#L[1-9][0-9]{0,19}(?:-L[1-9][0-9]{0,19})?)?"
+    r"|(?:issues|pull)/[1-9][0-9]{0,19}(?:#issuecomment-[1-9][0-9]{0,19})?"
+    r"|actions/runs/[1-9][0-9]{0,19}(?:/(?:job|attempts|artifacts)/[1-9][0-9]{0,19})?)\Z",
     re.ASCII,
 )
 _ROW = {"number", "short_title", "summary", "evidence", "visual_status", "visual", "limitations"}
@@ -120,7 +121,7 @@ def _url(value):
     _need(type(value) is str and len(value) <= 1024 and value.startswith(_REPO))
     path = value[len(_REPO):]
     _need(_PUBLIC_PATH.fullmatch(path) is not None)
-    for seg in path.split("/"):
+    for seg in path.split("#", 1)[0].split("/"):
         _need(seg not in {".", ".."} and not _PRIVATE_SEG.fullmatch(seg))
     return escape(value, quote=True)
 
@@ -149,13 +150,11 @@ def _index(value):
         _need(type(r["number"]) is int and r["number"] == n)
         title, summary = _text(r["short_title"], 512), _text(r["summary"], 8192, True)
         refs = _links(r["evidence"], 64)
-        visuals = _links(r["visual"], 16)
+        visuals = _links(r["visual"], 64)
         _need((r["visual_status"] == "no_visual" and not visuals)
               or (r["visual_status"] == "artifact_link" and visuals))
         lim = r["limitations"]
-        if type(lim) is str:
-            lim = [lim]
-        _need(type(lim) is list and len(lim) <= 16)
+        _need(type(lim) is list and len(lim) <= 32)
         limits = [_text(x, 4096, True) for x in lim]
         result.append((title, summary, refs, visuals, limits))
     return result
@@ -217,7 +216,7 @@ def _card(t, idx, full):
     return "".join(buf)
 
 
-def _page(tasks, index, sha, audit, full):
+def _page(tasks, index, sha, journal_meta, audit, full):
     title = "Полный отчёт" if full else "Краткая сводка"
     meta = ("Доказательства, границы проверок и технический разбор по каждой задаче."
             if full else "Что сделано, что принято и где ещё нужна проверка.")
@@ -247,22 +246,27 @@ def _page(tasks, index, sha, audit, full):
 <p class="small">Каждая задача входит в одну группу. Блокировка или отмена учитывается первой.
 Количество задач не является числом работающих агентов или результатом нового прогона.</p></section>
 <nav aria-label="Перейти к задаче"><h2>Задачи</h2>{nav}</nav><section aria-label="Результаты по задачам" class="grid">
-{cards}</section>{tech}</main><footer>База индекса доказательств: <code>{sha}</code>.
-Автономный снимок; ссылки открываются только по выбору читателя.</footer></body></html>"""
+{cards}</section>{tech}</main><footer>База индекса доказательств: <code>{sha}</code>.<br>
+Ревизия канонического журнала (указана владельцем сборки): <code>{journal_meta["revision"]}</code>.<br>
+Время наблюдения UTC (указано владельцем сборки): <code>{journal_meta["observed_at"]}</code>.<br>
+Ревизия и время не проверялись независимо. Автономный снимок; ссылки открываются только по выбору читателя.</footer></body></html>"""
 
 
-def render_reports(journal, evidence_index, technical_audit):
+def render_reports(journal, evidence_index, technical_audit, *, expected_base,
+                   journal_revision, observed_at):
     """Return two independent offline documents without I/O or current-time guesses."""
     try:
-        tasks, _ = journal_rows(journal)
-        _need(len(tasks) == 17)
+        validated = validate_final_audit(evidence_index, journal, expected_base=expected_base)
+        # Shared D2 validation owns the strict index/visual and journal contract.
+        tasks = journal["tasks"]
+        journal_meta = source(journal_revision, observed_at)
         index = _index(evidence_index)
         audit = _text(technical_audit, MAX_AUDIT, True)
         for t in tasks:
             _need(t["implementation"] in _IMPL and t["acceptance"] in _ACCEPT)
             for u in t["evidence"]:
                 _url(u)
-        result = {name: _page(tasks, index, evidence_index["base_sha"], audit, full)
+        result = {name: _page(tasks, index, validated["source_base"], journal_meta, audit, full)
                   for name, full in ((FULL, True), (SHORT, False))}
         _need(all(len(s.encode("utf-8")) <= MAX_HTML for s in result.values()))
         return result
@@ -346,13 +350,15 @@ def _write(out_dir, reports):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Собрать два автономных отчёта Multibrain.")
-    for arg in ("journal", "evidence", "audit", "out-dir"):
+    for arg in ("journal", "evidence", "audit", "out-dir", "expected-base",
+                "journal-revision", "observed-at"):
         parser.add_argument("--" + arg, required=True)
     opt = parser.parse_args(argv)
     try:
         reports = render_reports(_json(_read(opt.journal, MAX_JSON)),
                                  _json(_read(opt.evidence, MAX_JSON)),
-                                 _read(opt.audit, MAX_AUDIT))
+                                 _read(opt.audit, MAX_AUDIT), expected_base=opt.expected_base,
+                                 journal_revision=opt.journal_revision, observed_at=opt.observed_at)
         _write(opt.out_dir, reports)
     except (ValueError, OSError, UnicodeError, RecursionError, AttributeError, NotImplementedError):
         parser.exit(2, "Отчёты не созданы: проверьте входные данные и каталог вывода.\n")

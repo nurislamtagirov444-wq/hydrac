@@ -9,11 +9,19 @@ import sys
 import tempfile
 import unittest
 
-from ssfx.final_report import render_reports
+from ssfx.final_report import render_reports as _render_reports
 
 
 REPO = "https://github.com/nurislamtagirov444-wq/hydrac/"
 BASE = "a" * 40
+JOURNAL_REV = "b" * 40
+OBSERVED_AT = "2026-12-23T12:00:00Z"
+
+
+def render_reports(journal, index, audit, *, expected_base=BASE,
+                   journal_revision=JOURNAL_REV, observed_at=OBSERVED_AT):
+    return _render_reports(journal, index, audit, expected_base=expected_base,
+                           journal_revision=journal_revision, observed_at=observed_at)
 FULL = "multibrain-full-report.html"
 SHORT = "multibrain-short-summary.html"
 OUTPUTS = {FULL, SHORT}
@@ -39,7 +47,7 @@ def fixture():
             "evidence": [{"label": "Исходная ревизия", "url": link,
                           "kind": "source", "availability": "reported"}],
             "visual_status": "no_visual", "visual": [],
-            "limitations": "Только тестовый снимок.",
+            "limitations": ["Только тестовый снимок."],
         })
     return journal, index
 
@@ -207,6 +215,39 @@ class FinalReportTests(unittest.TestCase):
                     continue
                 self.assertTrue(all(marker not in html for html in out.values()))
 
+    def test_visual_must_be_verified_artifact_not_commit_or_reported(self):
+        for kind, url, availability in (
+            ("source", REPO + "commit/" + BASE, "verified_metadata"),
+            ("artifact", REPO + "commit/" + BASE, "verified_metadata"),
+            ("artifact", VISUAL, "reported"),
+            ("artifact", REPO + "blob/" + BASE + "/README.md", "verified_metadata"),
+        ):
+            with self.subTest(kind=kind, availability=availability, url=url):
+                self.index["tasks"][0].update(
+                    visual_status="artifact_link",
+                    visual=[{"label": "Материал", "url": url, "kind": kind,
+                             "availability": availability}],
+                )
+                with self.assertRaises(ValueError):
+                    self.render()
+
+    def test_expected_base_and_journal_metadata_are_independent(self):
+        with self.assertRaises(TypeError):
+            _render_reports(self.journal, self.index, AUDIT)
+        with self.assertRaises(ValueError):
+            render_reports(self.journal, self.index, AUDIT, expected_base=JOURNAL_REV)
+        with self.assertRaises(ValueError):
+            render_reports(self.journal, self.index, AUDIT, journal_revision="latest")
+        with self.assertRaises(ValueError):
+            render_reports(self.journal, self.index, AUDIT, observed_at="2026-02-31T12:00:00Z")
+        for html in self.render().values():
+            self.assertIn(BASE, html)
+            self.assertIn(JOURNAL_REV, html)
+            self.assertIn(OBSERVED_AT, html)
+        self.index["base_sha"] = JOURNAL_REV
+        with self.assertRaises(ValueError):
+            self.render()
+
     def test_render_is_deterministic_and_does_not_modify_inputs(self):
         j0, e0 = copy.deepcopy(self.journal), copy.deepcopy(self.index)
         first = self.render()
@@ -223,7 +264,9 @@ class FinalReportTests(unittest.TestCase):
             (root / "audit.md").write_text(AUDIT, encoding="utf-8")
             env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
             cmd = [sys.executable, "-m", "ssfx.final_report", "--journal", "journal.json",
-                   "--evidence", "evidence.json", "--audit", "audit.md", "--out-dir", "out"]
+                   "--evidence", "evidence.json", "--audit", "audit.md", "--out-dir", "out",
+                   "--expected-base", BASE, "--journal-revision", JOURNAL_REV,
+                   "--observed-at", OBSERVED_AT]
             run = subprocess.run(cmd, cwd=root, env=env, capture_output=True,
                                  timeout=20, check=False)
             self.assertEqual(run.returncode, 0, run.stderr.decode("utf-8", "replace"))
