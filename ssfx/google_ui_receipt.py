@@ -3,7 +3,9 @@
 A trusted operator reports selectors and the response nonce from the visible UI.
 Callers must reserve the real request and bind both digests before any submission.
 This module cannot verify the operator's assertions, provider response metadata,
-billing, request uniqueness, or durable lease state. Persist/finalize externally;
+billing, artifact authenticity, request uniqueness, or durable lease state.
+The payload digest is externally supplied; validating its format is not proof
+that it binds the observed response to the actual submission. Persist/finalize externally;
 a repeated call here is not a new authorization or a replay mechanism.
 """
 from dataclasses import dataclass, field
@@ -96,8 +98,25 @@ class UIObservationReceipt:
     model_identity_attested: bool = field(default=False, init=False)
     applied_effort_verified: bool = field(default=False, init=False)
     additional_cost_verified: bool = field(default=False, init=False)
+    payload_binding_verified: bool = field(default=False, init=False)
     verified_live: bool = field(default=False, init=False)
     retry_allowed: bool = field(default=False, init=False)
+
+    def __post_init__(self):
+        _need(type(self.config) is UIConfigObservation, "validated_ui_config_required")
+        _need(type(self.state) is str and type(self.reason) is str, "invalid_receipt_state")
+        allowed = {
+            "ui_response_observed": ("received_ui_observed", True, True),
+            "submission_outcome_unknown": ("unknown", None, None),
+            "invalid_outcome": ("unknown", None, None),
+            "invalid_response_observation": ("unknown", None, None),
+            "response_missing": ("unknown", False, None),
+            "nonce_mismatch": ("unknown", True, False),
+        }
+        expected = allowed.get(self.reason)
+        _need(expected is not None and self.state == expected[0]
+              and self.response_present is expected[1]
+              and self.nonce_match is expected[2], "inconsistent_receipt_state")
 
 
 def inspect_ui_observation(config, *, outcome, response_present, observed_nonce=None):
@@ -113,7 +132,9 @@ def inspect_ui_observation(config, *, outcome, response_present, observed_nonce=
     def unknown(reason, present=None, matched=None):
         return UIObservationReceipt(config, "unknown", reason, present, matched)
 
-    if type(outcome) is not str or outcome != "received":
+    if type(outcome) is not str or outcome not in ("received", "unknown"):
+        return unknown("invalid_outcome")
+    if outcome == "unknown":
         return unknown("submission_outcome_unknown")
     if type(response_present) is not bool:
         return unknown("invalid_response_observation")
