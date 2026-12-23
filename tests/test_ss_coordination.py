@@ -113,6 +113,35 @@ class HubTests(unittest.TestCase):
                 self.apply(src,"submit","review",paths=["android/src"],evidence=refs)
         self.assertEqual(self.h.tasks["#12"]["status"],"running")
 
+    def test_direct_ledger_authority_snapshot_is_immutable(self):
+        roster = dict(ROSTER)
+        mutable = list(roster["trusted:a"])
+        roster["trusted:a"] = mutable
+        self.h = Ledger(roster, REPO)
+        mutable[0] = "changed"
+        roster["new-source"] = ("new-worker", "android", "worker")
+        self.assertEqual(self.h.roster["trusted:a"], ROSTER["trusted:a"])
+        self.assertNotIn("new-source", self.h.roster)
+        with self.assertRaises(TypeError):
+            self.h.roster["trusted:a"] = ("changed", "android", "lead")
+        with self.assertRaises(AttributeError):
+            self.h.roster = {}
+        self.assign()
+        event = self.e("trusted:a", "ack", "acknowledged")
+        spoofed = dict(event, **{"from": "changed"})
+        with self.assertRaises(InvalidEvent):
+            self.h.apply("trusted:a", spoofed)
+        self.assertTrue(self.h.apply("trusted:a", event))
+
+    def test_untrusted_note_rejects_concealed_direction_and_controls(self):
+        self.assign()
+        for bad in ("note\u202eother", "x\u200bhidden", "text\u0085break", "x\ufeffhidden"):
+            with self.subTest(message=repr(bad)), self.assertRaises(InvalidEvent):
+                self.apply("trusted:a", "note", "assigned", "backend", message=bad)
+        self.assertTrue(self.apply("trusted:a", "note", "assigned", "backend",
+                                   message="Пример: заметка\nПроверка\tготова."))
+        self.assertEqual(self.h.summary()["states"], {"assigned": 1})
+
     def test_parser_and_limits(self):
         e=self.e("trusted:root","assign","assigned","android",paths=["app"])
         self.assertEqual(parse_event(json.dumps(e)),e)
