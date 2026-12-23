@@ -68,7 +68,7 @@ jobs:
           test_ssfx_context_budget test_ssfx_context_benchmark test_ssfx_z11_adversarial test_ssfx_hq_cli
           test_ssfx_delivery_contract test_ssfx_z13_relay test_ssfx_z13_google test_ssfx_z13_delivery_benchmark
           test_ssfx_team_policy test_ssfx_tool_router test_ssfx_team_cli test_ssfx_z14_team_stress
-          test_ssfx_z15_continuity test_ssfx_z15_channel test_ssfx_z15_audit test_ssfx_z15_integration
+          test_ssfx_z15_continuity test_ssfx_z15_channel test_ssfx_z15_audit test_ssfx_z15_handoff test_ssfx_z15_integration
           """.split())
           path=Path("coordination/task-journal.json")
           tasks=json.loads(path.read_text(encoding="utf-8"))["tasks"]
@@ -174,7 +174,9 @@ jobs:
                   total+=8
                   continue
               suite=unittest.TestLoader().discover("tests",pattern=p.name)
-              if not suite.countTestCases(): raise SystemExit("Empty suite: "+p.name)
+              minimum={"test_ssfx_z15_continuity":17,"test_ssfx_z15_channel":16,
+                       "test_ssfx_z15_audit":11,"test_ssfx_z15_handoff":5}.get(p.stem,1)
+              if suite.countTestCases()<minimum: raise SystemExit("Required suite coverage reduced: "+p.name)
               result=unittest.TextTestRunner(verbosity=2).run(suite)
               if not result.wasSuccessful() or result.skipped:
                   raise SystemExit("Failure or skipped tests: "+p.name)
