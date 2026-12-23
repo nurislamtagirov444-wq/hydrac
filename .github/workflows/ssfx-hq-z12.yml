@@ -124,9 +124,9 @@ jobs:
           test -x "$browser" && test -x "$driver"
           chrome_version=$("$browser" --version)
           driver_version=$("$driver" --version)
-          printf '%s\\n%s\\n' "$chrome_version" "$driver_version"
-          browser_major=$(printf '%s\\n' "$chrome_version" | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' | cut -d. -f1)
-          driver_major=$(printf '%s\\n' "$driver_version" | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' | cut -d. -f1)
+          printf '%s\n%s\n' "$chrome_version" "$driver_version"
+          browser_major=$(printf '%s\n' "$chrome_version" | grep -oE '[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+' | cut -d. -f1)
+          driver_major=$(printf '%s\n' "$driver_version" | grep -oE '[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+' | cut -d. -f1)
           test -n "$browser_major" && test "$browser_major" = "$driver_major"
           nodebin=$(command -v node)
           private=$(mktemp -d "$RUNNER_TEMP/z12-browser.XXXXXX")
