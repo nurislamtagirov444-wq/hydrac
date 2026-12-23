@@ -39,7 +39,10 @@
     if(!exact(c,["schema","mode","dispatch","recipient","task","repository","base_sha","scope","goal","constraints","acceptance","deliverable","spec_rev"])||c.schema!=="ssfx.hq.command.v1"||c.mode!=="draft"||c.dispatch!==false||c.task!==task||c.repository!==OWNER||typeof c.base_sha!=="string"||!/^[a-f0-9]{40}$/.test(c.base_sha)||typeof c.spec_rev!=="string"||!/^[a-f0-9]{64}$/.test(c.spec_rev)||!["D1","D2","D3",...roster().map(x=>x.id)].includes(c.recipient))err("Некорректная структура черновика CLI");
     if(revision!==undefined&&c.base_sha!==revision)err("Устаревший base_sha; создайте новый черновик для текущей ревизии");
     if(!Array.isArray(c.scope)||c.scope.length<1||c.scope.length>16)err("Некорректная область");
-    const paths=c.scope.map(p=>{if(typeof p!=="string"||p.length>240||p.split("/").some(s=>!/[a-zA-Z0-9_.-]/.test(s)||!/^[a-zA-Z0-9_.-]{1,100}$/.test(s)||[".","..",".git"].includes(s.toLowerCase())||/[.]$/.test(s)||/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(s))||/(?:^|\/)(?:\.[^/]*(?:env|ssh)|credentials?|secrets?|tokens?|private[-_]keys?)(?:[/._-]|$)/i.test(p))err("Некорректный путь области");return p.toLowerCase();});
+    // CLI hq_cli.clean_path calls coordination.path_ok (ASCII SEG), not the
+    // broader portable_repo_path used for immutable task-protocol references.
+    // Preserve the actual CLI/relay draft-scope contract, without widening it.
+    const paths=c.scope.map(p=>{if(typeof p!=="string"||p.length>240||p.split("/").some(s=>!/[a-zA-Z0-9_.-]/.test(s)||!/^[a-zA-Z0-9_.-]{1,100}$/.test(s)||[".","..",".git"].includes(s.toLowerCase())||/[.]$/.test(s)||/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(s))||/(?:^|\/)(?:\.[^/]*(?:env|ssh)|credentials?|secrets?|tokens?|private[-_]keys?)(?:[/._-]|$)/i.test(p))err("Некорректная область CLI: путь должен соответствовать ASCII-правилам relay");return p.toLowerCase();});
     if(new Set(paths).size!==paths.length||paths.some((p,i)=>paths.slice(i+1).some(q=>p.startsWith(q+"/")||q.startsWith(p+"/"))))err("Пересечение области");
     for(const rows of [c.constraints,c.acceptance]){if(!Array.isArray(rows)||rows.length<1||rows.length>16||new Set(rows).size!==rows.length)err("Некорректные требования");rows.forEach(x=>text(x,512));}
     text(c.goal,4096);text(c.deliverable,1024);return c;
