@@ -1,6 +1,7 @@
 """Offline contract tests. No network, OAuth, account tokens or monkey-patched providers."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -89,6 +90,35 @@ class GoogleQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], outcome)
             self.assertIsNone(result["reported_model"])
             self.assertIsNone(result["reported_effort"])
+
+    def test_legacy_nonreceived_provider_metadata_is_hidden_without_migration(self):
+        self.cfg(allow_config_only=True)
+        for i, state in enumerate(("known_failure", "unknown", "unknown_closed")):
+            rid = "legacy-not-received-" + str(i)
+            self.add(rid, mode="request_config_verified")
+            lease = self.q.claim(rid, self.cap)["lease"]
+            self.q.finish(rid, lease,
+                          outcome="unknown" if state == "unknown_closed" else state)
+            if state == "unknown_closed":
+                self.q.settle_unknown(rid, provider_settled=True)
+            # Simulate the historical bug in a synthetic local DB only.
+            with sqlite3.connect(self.path) as db:
+                db.execute("UPDATE gq_job SET reported_model=?,reported_effort=? WHERE id=?",
+                           (self.r["model"], self.r["effort"], rid))
+            reopened = GoogleQueue(self.path)
+            out = reopened.get(rid)
+            self.assertEqual(out["state"], state)
+            self.assertIsNone(out["reported_model"])
+            self.assertIsNone(out["reported_effort"])
+            if state == "unknown":
+                settled = reopened.settle_unknown(rid, provider_settled=True)
+                self.assertEqual(settled["state"], "unknown_closed")
+                self.assertIsNone(settled["reported_model"])
+                self.assertIsNone(settled["reported_effort"])
+            with sqlite3.connect(self.path) as db:
+                retained = db.execute("SELECT reported_model,reported_effort FROM gq_job WHERE id=?",
+                                      (rid,)).fetchone()
+            self.assertEqual(retained, (self.r["model"], self.r["effort"]))
 
     def test_request_identity_is_durable_and_immutable(self):
         self.cfg(allow_config_only=True)
