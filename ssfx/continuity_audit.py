@@ -144,6 +144,11 @@ def project_audit(journal, *, revision, observed_at, evidence_checks=None,
             recommendation = "hold_unknown"
         elif watchdog == "blocked":
             recommendation = "hold_blocked"
+        elif relay not in ("observed", "definitive_non_execution") and watchdog != "observed":
+            # A delivered transport receipt alone is not a terminal outcome.
+            # Missing records and pending, authorized or reported states
+            # remain unresolved, even if the snapshot is also stale.
+            recommendation = "hold_unknown"
         elif stale:
             recommendation = "hold_stale"
         else:
