@@ -66,6 +66,7 @@ class Repo:
         with self.lock(),tempfile.TemporaryDirectory(dir=self.pool) as d:
             need(Path(p)==self.managed(i),'wrong worktree');idx=Path(d)/'idx';patch=self._index(p,idx);need(patch and digest(patch)==expected,'diff changed since test')
             tree=self.gitcmd(p,'write-tree',index=idx)
+            need(not self.gitcmd(p,'diff','--cached','--name-only','-z','--no-ext-diff','--no-textconv','HEAD','--'),'worktree has staged edits; index left untouched')
             self.gitcmd(p,'add','-A','--','.');need(self.gitcmd(p,'write-tree')==tree,'concurrent change; stop')
             self.gitcmd(p,'commit','--no-gpg-sign','--no-verify','--no-status','-m','agentdesk: '+tag(i))
             return self.gitcmd(p,'rev-parse','--verify','HEAD^{commit}').strip().decode()
