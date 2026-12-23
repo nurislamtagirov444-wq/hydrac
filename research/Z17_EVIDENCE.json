@@ -767,7 +767,7 @@
     {
       "number": 17,
       "short_title": "Предварительный индекс доказательств",
-      "summary": "На базовой ревизии сведены результаты предыдущих этапов, ссылки на проверки и доступные метаданные визуальных артефактов. Решение о приёмке остаётся в каноническом журнале.",
+      "summary": "Итоговый аудит и оба самостоятельных отчёта успешно сформированы в собственном интеграционном CI. Пройдены 498 именованных проверок и 584 дополнительных сценария; созданы два PDF и два реальных мобильных снимка.",
       "evidence": [
         {
           "label": "Прочитанный канонический журнал на базе Z17",
@@ -780,12 +780,44 @@
           "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json",
           "kind": "source",
           "availability": "reported"
+        },
+        {
+          "label": "Ревизия интеграции итогового аудита",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/commit/2ce30ccdb1c66ad17b4c82b5da14a4ff7a8af989",
+          "kind": "source",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Собственный интеграционный CI З17: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51426592359",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Технический аудит на проверенной ревизии",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/2ce30ccdb1c66ad17b4c82b5da14a4ff7a8af989/research/Z17_TECHNICAL_AUDIT.md",
+          "kind": "source",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Общая регрессия штаба, три PNG и PWA",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51426592359/artifacts/17702036950",
+          "kind": "artifact",
+          "availability": "verified_metadata"
         }
       ],
-      "visual_status": "no_visual",
-      "visual": [],
+      "visual_status": "artifact_link",
+      "visual": [
+        {
+          "label": "Два мобильных снимка отчётов и два PDF, архив собственного CI З17",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51426592359/artifacts/17700624224",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
+      ],
       "limitations": [
-        "На этом срезе итогового CI и изображения Z17 ещё нет. Добавлять их можно только после проверки собственного запуска интеграции и связи артефакта с его ревизией; результаты Z16 не заменяют эту проверку."
+        "Ссылка ведёт на проверенный архив предварительной сборки с 16 отчётами на момент выполнения теста. Финальная сборка закрытого журнала генерируется отдельно на новой точной ревизии.",
+        "HTML проверен в Chromium, структура и размер PDF проверены, отдельное извлечение текста PDF в runner недоступно. Архив не является доказательством эксплуатации всех систем или доступа ко всем аккаунтам."
       ]
     }
   ]

@@ -210,13 +210,15 @@
     {
       "number": 17,
       "title": "Whole-project meta-audit and accountability index",
-      "reported": false,
-      "implementation": "in_progress",
-      "acceptance": "pending",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "report_delivered",
       "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
+        "https://github.com/nurislamtagirov444-wq/hydrac/commit/2ce30ccdb1c66ad17b4c82b5da14a4ff7a8af989",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51426592359",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/2ce30ccdb1c66ad17b4c82b5da14a4ff7a8af989/research/Z17_TECHNICAL_AUDIT.md"
       ],
-      "remaining": "Verify all 17 numbered tasks, source/CI/artifact and residual acceptance, worker receipts and actual vs reported identity; prepare detailed and simple separate reports with exact evidence and visual links, private backup, final journal and no confusion."
+      "remaining": "Whole-project meta-audit, exact evidence index and separate full/short report rendering verified at integration revision: 498 named checks, 584 additional cases, actual two HTML, two PDF and two mobile report PNGs; PDF text extraction unavailable, rendered HTML and PDF structure checked. All numbered reports delivered; this does not establish full product/live account acceptance, independent model identity, remote backup or universal deployment."
     }
   ],
   "separate_projects": [
