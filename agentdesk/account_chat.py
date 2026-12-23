@@ -101,8 +101,10 @@ class AccountChat:
             label=row.get('display_name')
             result[slug]={'label':label if isinstance(label,str) else slug, 'efforts':explicit,'effort_source':source}
         return result
-    def chat(self, model, effort, history, *, approve_usage=False):
+    def chat(self, model, effort, history, *, approve_usage=False, require_hard_output_budget=False):
         require(approve_usage is True, 'explicit plan usage approval required')
+        # Sign in with ChatGPT preview forbids max_output_tokens. Local caps do not bound plan usage.
+        require(require_hard_output_budget is False, 'hard output budget unavailable for ChatGPT plan transport; no request sent')
         require(isinstance(history,list) and 1<=len(history)<=33 and len(history)%2==1,'expected alternating local chat history')
         clean=[]; size=0
         for i,row in enumerate(history):
@@ -114,16 +116,54 @@ class AccountChat:
         require(effort is None or effort in cat[model]['efforts'], 'exact reasoning effort not available for this transport')
         body={'model':model,'input':clean,'store':False,'stream':True}
         if effort is not None: body['reasoning']={'effort':effort}
-        chunks=[]; chars=0
+        chunks={}; chars=0; response_id=None; sequence=-1
         with _open('/v1/responses',self._token,body) as r:
             for ev in _events(r):
-                kind=ev.get('type')
+                kind=ev.get('type'); seq=ev.get('sequence_number')
                 if kind in ('error','response.failed','response.incomplete'):
                     raise ChatError('response not completed; no automatic retry')
+                require(type(seq) is int and sequence < seq <= 2147483647, 'missing or unordered stream sequence')
+                sequence=seq
+                if kind=='response.created':
+                    created=ev.get('response')
+                    rid=created.get('id') if isinstance(created,dict) else None
+                    require(response_id is None and isinstance(rid,str) and 0<len(rid)<=256,'invalid response identity')
+                    response_id=rid
+                    continue
+                require(response_id is not None,'stream missing response creation')
                 if kind in ('response.output_text.delta','response.refusal.delta'):
-                    delta=ev.get('delta');require(isinstance(delta,str),'invalid text delta');chars+=len(delta);require(chars<=262144,'response exceeds text limit');chunks.append(delta)
+                    item=ev.get('item_id'); oi=ev.get('output_index'); ci=ev.get('content_index')
+                    require(isinstance(item,str) and 0<len(item)<=256 and type(oi) is int and 0<=oi<1024 and type(ci) is int and 0<=ci<1024,'invalid stream item identity')
+                    delta=ev.get('delta');require(isinstance(delta,str),'invalid text delta')
+                    chars+=len(delta);require(chars<=262144,'response exceeds text limit')
+                    key=(oi,ci,item,kind.split('.')[1])
+                    require(key in chunks or len(chunks)<1024,'too many stream parts')
+                    chunks.setdefault(key,[]).append(delta)
                 if kind=='response.completed':
-                    final=ev.get('response');require(isinstance(final,dict) and final.get('status')=='completed','completion status missing')
+                    final=ev.get('response')
+                    require(isinstance(final,dict) and final.get('status')=='completed' and final.get('id')==response_id,'completion identity/status mismatch')
+                    rows=final.get('output'); require(isinstance(rows,list) and len(rows)<=1024,'invalid final output')
+                    parts=[]; seen=set(); refusal=False; total=0
+                    for oi,row in enumerate(rows):
+                        require(isinstance(row,dict),'invalid final item')
+                        if row.get('type')!='message': continue
+                        item=row.get('id'); contents=row.get('content')
+                        require(isinstance(item,str) and 0<len(item)<=256 and row.get('role')=='assistant' and row.get('status')=='completed' and isinstance(contents,list) and len(contents)<=1024,'invalid final message')
+                        for ci,part in enumerate(contents):
+                            require(isinstance(part,dict) and part.get('type') in ('output_text','refusal'),'invalid final text part')
+                            kind=part['type']; value=part.get('refusal' if kind=='refusal' else 'text')
+                            require(isinstance(value,str),'invalid final text')
+                            key=(oi,ci,item,kind)
+                            require(key in chunks and value==''.join(chunks[key]),'final text does not match streamed item')
+                            seen.add(key); total+=len(value)
+                            require(len(seen)<=1024 and total<=262144,'final output exceeds limit')
+                            parts.append(value); refusal=refusal or kind=='refusal'
+                    text=''.join(parts)
+                    require(seen==set(chunks) and text.strip(),'missing or inconsistent final text')
                     rm=final.get('model');reason=final.get('reasoning');re=reason.get('effort') if isinstance(reason,dict) else None
-                    return {'text':''.join(chunks),'requested_model':model,'requested_effort':effort,'reported_model':rm if isinstance(rm,str) else None,'reported_effort':re if isinstance(re,str) else None,'model_match':None if not isinstance(rm,str) else model==rm,'effort_match':None if effort is None or not isinstance(re,str) else effort==re}
+                    return {'text':text,'outcome':'refused' if refusal else 'completed',
+                            'requested_model':model,'requested_effort':effort,'reported_model':rm if isinstance(rm,str) else None,
+                            'reported_effort':re if isinstance(re,str) else None,'model_match':None if not isinstance(rm,str) else model==rm,
+                            'effort_match':None if effort is None or not isinstance(re,str) else effort==re,
+                            'effort_attested':False}
         raise ChatError('stream ended without completed inference; no automatic retry')
