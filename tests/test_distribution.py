@@ -68,6 +68,10 @@ class Distribution(unittest.TestCase):
         first = self.dbcli('add','--kind','sum','--key','one')['id']
         second = self.dbcli('add','--kind','slug','--key','two','--depends',first)['id']
         self.assertTrue(self.dbcli('run','--id',second)['idle'])
+        snapshot = self.dbcli('summary')
+        self.assertEqual(snapshot['eligible_ids'], [first])
+        self.assertEqual(snapshot['blocked_ids'], [second])
+        self.assertEqual(snapshot['reserved_live_calls'], 0)
         for tid, path in [(first,'src/calc.py'), (second,'src/text.py')]:
             job = self.dbcli('run','--id',tid)
             self.assertEqual(job['task']['id'], tid)
@@ -79,6 +83,7 @@ class Distribution(unittest.TestCase):
             self.assertEqual(self.git('diff-tree','--no-commit-id','--name-only','-r',receipt['commit']),path)
             self.assertEqual(self.dbcli('show','--id',tid)['task']['state'],'committed')
         self.assertTrue(self.dbcli('run')['idle'])
+        self.assertEqual(self.dbcli('summary')['counts']['committed'], 2)
         self.assertEqual(self.git('rev-parse','HEAD'), initial)
         self.assertEqual(self.git('status','--porcelain','--untracked-files=all'), '')
 
