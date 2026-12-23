@@ -68,6 +68,28 @@ class GoogleQueueTests(unittest.TestCase):
         self.assertIsNone(out["reported_effort"])
         self.assertEqual(out["state"], "received_unattested")
 
+    def test_non_received_outcome_cannot_claim_provider_report(self):
+        self.cfg(allow_config_only=True)
+        for i, outcome in enumerate(("known_failure", "unknown")):
+            rid = "not-received-" + str(i)
+            self.add(rid, mode="request_config_verified")
+            lease = self.q.claim(rid, self.cap)["lease"]
+            for metadata in ({"reported_model": self.r["model"]},
+                             {"reported_effort": self.r["effort"]},
+                             {"reported_model": self.r["model"],
+                              "reported_effort": self.r["effort"]}):
+                with self.subTest(outcome=outcome, metadata=metadata):
+                    self.rejected("metadata_without_response", self.q.finish, rid, lease,
+                                  outcome=outcome, **metadata)
+                    prior = self.q.get(rid)
+                    self.assertEqual(prior["state"], "dispatching")
+                    self.assertIsNone(prior["reported_model"])
+                    self.assertIsNone(prior["reported_effort"])
+            result = self.q.finish(rid, lease, outcome=outcome)
+            self.assertEqual(result["state"], outcome)
+            self.assertIsNone(result["reported_model"])
+            self.assertIsNone(result["reported_effort"])
+
     def test_request_identity_is_durable_and_immutable(self):
         self.cfg(allow_config_only=True)
         self.cfg("acctB")
