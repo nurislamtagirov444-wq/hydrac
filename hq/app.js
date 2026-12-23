@@ -1,0 +1,121 @@
+/* HQ: local public snapshots and drafts. No dispatch, account access or telemetry. */
+(function(root){
+  "use strict";
+  const SNAP="ssfx.hq.snapshot.v1", DRAFTS="ssfx.hq.drafts.v1", KEY="ssfx.hq.local-drafts.v1";
+  const REV_KEY="ssfx.hq.local-draft-revisions.v1";
+  const MAX_IMPORT=131072, MAX_DRAFTS=50, MAX_COMMAND=1800;
+  const OWNER="nurislamtagirov444-wq/hydrac", BRANCH="ss-fx-z12";
+  const IMPL=new Set(["delivered","documented","tested","blocked","cancelled","queued","in_progress"]);
+  const ACCEPT=new Set(["not_accepted","report_delivered","partial","fixture_only","pending","accepted","not_verified"]);
+  const REPORTED=new Set(["delivered","documented","tested","blocked","cancelled"]);
+  const RU={delivered:"Доставлено",documented:"Описано",tested:"Проверено",blocked:"Заблокировано",cancelled:"Отменено",queued:"В очереди",in_progress:"В работе",not_accepted:"Не принято",report_delivered:"Отчёт доставлен",partial:"Частично",fixture_only:"Только фикстуры",pending:"Ожидает",accepted:"Принято",not_verified:"Не проверено"};
+  const err=(msg)=>{throw new Error(msg);};
+  const plain=(x)=>x!==null&&typeof x==="object"&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
+  const exact=(obj,required,optional=[])=>plain(obj)&&required.every(k=>Object.hasOwn(obj,k))&&Object.keys(obj).every(k=>required.includes(k)||optional.includes(k));
+  const size=(x)=>new TextEncoder().encode(x).length;
+  function text(x,max){if(typeof x!=="string"||!x.trim()||size(x)>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(x))err("Недопустимый текст");return x;}
+  function stamp(x){if(typeof x!=="string"||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(x)||!Number.isFinite(Date.parse(x)))err("Некорректная дата");const normalized=x.includes(".")?x:x.replace("Z",".000Z");if(new Date(x).toISOString()!==normalized)err("Некорректная дата");return x;}
+  function evidence(x){if(typeof x!=="string"||x.length>1024||!/^https:\/\/github\.com\/nurislamtagirov444-wq\/hydrac\/(?:actions\/runs\/[1-9][0-9]*(?:\/job\/[1-9][0-9]*)?|(?:issues|pull)\/[1-9][0-9]*(?:#issuecomment-[1-9][0-9]*)?|commit\/[a-f0-9]{40}|(?:tree|blob)\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)$/.test(x)||x.split("/").includes("..")||x.split("/").includes("."))err("Ссылка вне публичного проекта");return x;}
+  function journal(value){
+    if(!exact(value,["schema","tasks"],["scope","rule","separate_projects","next_unreported"])||value.schema!==1||!Array.isArray(value.tasks)||value.tasks.length<1||value.tasks.length>128)err("Некорректный журнал");
+    let next=null;
+    const tasks=value.tasks.map((t,i)=>{
+      if(!exact(t,["number","title","reported","implementation","acceptance","evidence","remaining"])||t.number!==i+1||typeof t.reported!=="boolean"||!IMPL.has(t.implementation)||!ACCEPT.has(t.acceptance)||!Array.isArray(t.evidence)||!t.evidence.length||t.evidence.length>64)err("Некорректная задача");
+      if(t.reported!==(t.acceptance!=="pending"))err("Несогласована приёмка и отчёт");
+      if(t.reported){if(next!==null||!REPORTED.has(t.implementation))err("Нарушена очередь");}
+      else {if(!["queued","in_progress"].includes(t.implementation)||next!==null&&t.implementation!=="queued")err("Нарушена очередь");if(next===null)next=t.number;}
+      return {number:t.number,title:text(t.title,256),reported:t.reported,implementation:t.implementation,acceptance:t.acceptance,evidence:t.evidence.map(evidence),remaining:text(t.remaining,2048)};
+    });
+    if(Object.hasOwn(value,"next_unreported")&&value.next_unreported!==next)err("Несогласованная очередь");
+    return {schema:1,tasks,next_unreported:next};
+  }
+  function snapshot(value){
+    if(!exact(value,["schema","source","journal"],["roster","capabilities"])||value.schema!==SNAP||!exact(value.source,["revision","observed_at","kind"])||typeof value.source.revision!=="string"||!/^([a-f0-9]{40})$/.test(value.source.revision)||!["public_repository","local_import"].includes(value.source.kind))err("Некорректный снимок");
+    return {schema:SNAP,source:{revision:value.source.revision,observed_at:stamp(value.source.observed_at),kind:value.source.kind},journal:journal(value.journal)};
+  }
+  function structuredCommand(command,task,revision){
+    if(!command.trimStart().startsWith("{"))return null;
+    const c=strictJSON(command);
+    if(!exact(c,["schema","mode","dispatch","recipient","task","repository","base_sha","scope","goal","constraints","acceptance","deliverable","spec_rev"])||c.schema!=="ssfx.hq.command.v1"||c.mode!=="draft"||c.dispatch!==false||c.task!==task||c.repository!==OWNER||typeof c.base_sha!=="string"||!/^[a-f0-9]{40}$/.test(c.base_sha)||typeof c.spec_rev!=="string"||!/^[a-f0-9]{64}$/.test(c.spec_rev)||!["D1","D2","D3",...roster().map(x=>x.id)].includes(c.recipient))err("Некорректная структура черновика CLI");
+    if(revision!==undefined&&c.base_sha!==revision)err("Устаревший base_sha; создайте новый черновик для текущей ревизии");
+    if(!Array.isArray(c.scope)||c.scope.length<1||c.scope.length>16)err("Некорректная область");
+    // CLI hq_cli.clean_path calls coordination.path_ok (ASCII SEG), not the
+    // broader portable_repo_path used for immutable task-protocol references.
+    // Preserve the actual CLI/relay draft-scope contract, without widening it.
+    const paths=c.scope.map(p=>{if(typeof p!=="string"||p.length>240||p.split("/").some(s=>!/[a-zA-Z0-9_.-]/.test(s)||!/^[a-zA-Z0-9_.-]{1,100}$/.test(s)||[".","..",".git"].includes(s.toLowerCase())||/[.]$/.test(s)||/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(s))||/(?:^|\/)(?:\.[^/]*(?:env|ssh)|credentials?|secrets?|tokens?|private[-_]keys?)(?:[/._-]|$)/i.test(p))err("Некорректная область CLI: путь должен соответствовать ASCII-правилам relay");return p.toLowerCase();});
+    if(new Set(paths).size!==paths.length||paths.some((p,i)=>paths.slice(i+1).some(q=>p.startsWith(q+"/")||q.startsWith(p+"/"))))err("Пересечение области");
+    for(const rows of [c.constraints,c.acceptance]){if(!Array.isArray(rows)||rows.length<1||rows.length>16||new Set(rows).size!==rows.length)err("Некорректные требования");rows.forEach(x=>text(x,512));}
+    text(c.goal,4096);text(c.deliverable,1024);return c;
+  }
+  function draft(x){
+    if(!exact(x,["id","task","command","priority","created_at"])||typeof x.id!=="string"||!/^[a-zA-Z0-9-]{8,64}$/.test(x.id)||!Number.isSafeInteger(x.task)||x.task<1||x.task>128||!["low","normal","high"].includes(x.priority))err("Некорректный черновик");
+    const command=text(x.command,MAX_COMMAND);
+    if(/(?:-----BEGIN [^-]+PRIVATE KEY-----|(?:api[-_ ]?key|password|token|secret|пароль|секрет|токен)\s*[:=]\s*\S+|\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|Bearer\s+[A-Za-z0-9._-]{12,}))/iu.test(command))err("Не сохраняйте секреты в черновиках");
+    structuredCommand(command,x.task);
+    return {id:x.id,task:x.task,command,priority:x.priority,created_at:stamp(x.created_at)};
+  }
+  function activeDraft(value,j,revision){
+    const row=draft(value),active=j.tasks.find(t=>t.number===j.next_unreported);
+    if(!active||active.implementation!=="in_progress"||row.task!==active.number)err("Черновики команд доступны только для текущей активной задачи");
+    structuredCommand(row.command,row.task,revision);return row;
+  }
+  function draftSet(value){
+    if(!exact(value,["schema","drafts"])||value.schema!==DRAFTS||!Array.isArray(value.drafts)||value.drafts.length>MAX_DRAFTS)err("Некорректный файл черновиков");
+    const rows=value.drafts.map(draft);if(new Set(rows.map(r=>r.id)).size!==rows.length)err("Повтор ID черновика");return rows;
+  }
+  function strictJSON(raw){
+    if(typeof raw!=="string"||size(raw)>MAX_IMPORT)err("Файл слишком большой");
+    let i=0, nodes=0;
+    const ws=()=>{while(i<raw.length&&/[ \t\r\n]/.test(raw[i]))i++;};
+    const fail=()=>err("Некорректный JSON или повтор ключа");
+    function str(){if(raw[i++]!=='"')fail();const start=i-1;while(i<raw.length){const c=raw[i++];if(c==="\\"){if(i>=raw.length)fail();i++;}else if(c==='"'){try{return JSON.parse(raw.slice(start,i));}catch{fail();}}}fail();}
+    function value(depth){if(depth>32||++nodes>30000)fail();ws();const c=raw[i];
+      if(c==="{"){i++;ws();const keys=new Set();if(raw[i]==="}"){i++;return;}for(;;){ws();const key=str();if(keys.has(key))fail();keys.add(key);ws();if(raw[i++]!==":")fail();value(depth+1);ws();const x=raw[i++];if(x==="}")return;if(x!==",")fail();}}
+      if(c==="["){i++;ws();if(raw[i]==="]"){i++;return;}for(;;){value(depth+1);ws();const x=raw[i++];if(x==="]")return;if(x!==",")fail();}}
+      if(c==='"'){str();return;}
+      const start=i;while(i<raw.length&&!/[ \t\r\n,\]}]/.test(raw[i]))i++;if(i===start)fail();try{JSON.parse(raw.slice(start,i));}catch{fail();}
+    }
+    value(0);ws();if(i!==raw.length)fail();try{return JSON.parse(raw);}catch{fail();}
+  }
+  function parseImport(raw){const obj=strictJSON(raw);if(obj?.schema===SNAP)return {kind:"snapshot",value:snapshot(obj)};if(obj?.schema===DRAFTS)return {kind:"drafts",value:draftSet(obj)};err("Неизвестный формат");}
+  function filterTasks(tasks,filter,query){const q=String(query||"").trim().toLowerCase();return tasks.filter(t=>(filter==="all"||filter==="active"&&t.implementation==="in_progress"||filter==="queued"&&t.implementation==="queued"||filter==="reported"&&t.reported||filter==="partial"&&t.acceptance==="partial"||filter==="not_accepted"&&t.acceptance==="not_accepted")&&(!q||("#"+t.number+" "+t.title+" "+t.remaining).toLowerCase().includes(q)));}
+  function counts(tasks){return {reported:tasks.filter(t=>t.reported).length,active:tasks.filter(t=>t.implementation==="in_progress").length,queued:tasks.filter(t=>t.implementation==="queued").length,total:tasks.length};}
+  function roster(){return [7,5,5].flatMap((n,i)=>Array.from({length:n},(_,j)=>({id:"D"+(i+1)+"-"+String(j+1).padStart(2,"0"),state:"Слот по плану; запуск не подтверждён"})));}
+  const API={snapshot,journal,draft,activeDraft,structuredCommand,draftSet,parseImport,strictJSON,filterTasks,counts,roster,evidence,SNAP,DRAFTS};
+  if(typeof module==="object"&&module.exports){module.exports=API;return;}
+  if(!root.document)return;
+  const doc=root.document,$=id=>doc.getElementById(id);
+  const el=(tag,txt,cls)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
+  const clear=n=>{if(n)n.replaceChildren();};
+  const add=(parent,...nodes)=>{if(parent)parent.append(...nodes);};
+  const txt=(id,value)=>{const n=$(id);if(n)n.textContent=value;};
+  const notify=msg=>txt("notification",msg);
+  let current=snapshot(root.HQ_DATA),sourceLabel="Встроенный публичный снимок (не онлайн)", selected=current.journal.next_unreported||1,drafts=[],draftRevisions=new Map();
+  try{const saved=localStorage.getItem(KEY);if(saved)drafts=parseImport(saved).value;if(!Array.isArray(drafts))drafts=[];}catch{drafts=[];}
+  try{const rows=JSON.parse(localStorage.getItem(REV_KEY)||"[]");if(Array.isArray(rows)&&rows.length<=MAX_DRAFTS)for(const row of rows){if(Array.isArray(row)&&row.length===2&&drafts.some(d=>d.id===row[0])&&typeof row[1]==="string"&&/^[a-f0-9]{40}$/.test(row[1]))draftRevisions.set(row[0],row[1]);}}catch{}
+  function persist(){try{localStorage.setItem(KEY,JSON.stringify({schema:DRAFTS,drafts}));localStorage.setItem(REV_KEY,JSON.stringify([...draftRevisions].filter(([id])=>drafts.some(d=>d.id===id))));return true;}catch{return false;}}
+  function badge(value){return el("span",RU[value]||value,"badge");}
+  function renderDetails(){const host=$("task-detail");clear(host);const t=current.journal.tasks.find(x=>x.number===selected);if(!t){add(host,el("p","Выберите задачу","empty"));return;}
+    add(host,el("h3","З"+t.number+" · "+t.title),badge(t.implementation),badge(t.acceptance),el("p",t.remaining),el("p",t.reported?"Отчёт отражён в журнале; не равно полной приёмке.":"Отчёт ещё не доставлен."));
+    const ul=el("ul",undefined,"evidence-list");for(const ref of t.evidence){const a=el("a",ref);a.href=ref;a.target="_blank";a.rel="noopener noreferrer";const li=el("li");li.append(a);ul.append(li);}add(host,ul);}
+  function renderTasks(){const host=$("task-list");clear(host);const rows=filterTasks(current.journal.tasks,$("task-filter")?.value||"all",$("task-search")?.value||"");for(const t of rows){const b=el("button",undefined,"task-row");b.type="button";b.setAttribute("aria-pressed",String(t.number===selected));b.append(el("strong","З"+t.number+" "+t.title),el("span",RU[t.implementation]+" · "+RU[t.acceptance],"task-meta"));b.addEventListener("click",()=>{selected=t.number;renderTasks();renderDetails();});add(host,b);}if(!rows.length)add(host,el("p","Задачи не найдены.","empty"));renderDetails();}
+  function isCurrentDraft(d){try{activeDraft(d,current.journal,current.source.revision);return draftRevisions.get(d.id)===current.source.revision;}catch{return false;}}
+  function renderDrafts(){const n=$("draft-history");clear(n);if(!drafts.length)add(n,el("p","Нет локальных черновиков.","empty"));for(const d of drafts){const row=el("div",undefined,"row");row.append(el("strong","З"+d.task+" · "+d.priority),el("p",d.command),el("small",d.created_at));if(!isCurrentDraft(d)){row.append(el("span","Устаревший или импортированный черновик · не отправлять","badge"));if(d.task===current.journal.next_unreported&&current.journal.tasks.some(t=>t.number===d.task&&t.implementation==="in_progress")){const review=el("button","Подтвердить локально для текущего снимка");review.type="button";review.addEventListener("click",()=>{try{activeDraft(d,current.journal,current.source.revision);draftRevisions.set(d.id,current.source.revision);const ok=persist();renderDrafts();notify(ok?"Черновик повторно проверен локально. Не отправлен.":"Черновик проверен только в памяти.");}catch(e){notify(e.message);}});row.append(review);}}const del=el("button","Удалить");del.type="button";del.addEventListener("click",()=>{drafts=drafts.filter(x=>x.id!==d.id);draftRevisions.delete(d.id);persist();renderDrafts();});row.append(del);add(n,row);}}
+  function render(){txt("tasks-title","Задачи З1–З"+current.journal.tasks.length);txt("source-label",sourceLabel);txt("source-revision",current.source.revision);txt("source-time",current.source.observed_at+" · время источника (не heartbeat)");txt("offline-badge",navigator.onLine?"Снимок, не live":"Офлайн · снимок");
+    const summary=$("summary-grid");clear(summary);const c=counts(current.journal.tasks);for(const [v,label,note] of [[c.reported+"/"+c.total,"Отчёты","Не равно полной приёмке"],[c.active,"В работе","По журналу"],[c.queued,"В очереди","По журналу"],["17","Слоты по плану","Фактические запуски не подтверждены"]]){const card=el("div",undefined,"card");card.append(el("span",String(v),"metric-value"),el("span",label,"metric-label"),el("small",note,"metric-note"));add(summary,card);}
+    const rr=$("roster-list");clear(rr);for(const row of roster())add(rr,el("div",row.id+" · "+row.state,"row"));
+    const modules=$("module-list");clear(modules);for(const [name,state] of [["Журнал и протокол","Проверено офлайн"],["Маршрутизация Google","Фикстуры; строгая аттестация отсутствует"],["Watchdog","Локальный; уведомления не доказаны"],["Контекст","Байты, не токены"],["Штаб","Снимок и локальные черновики"]])add(modules,el("div",name+" · "+state,"row"));
+    const limits=$("limits-list");clear(limits);for(const v of ["Лимиты аккаунтов: неизвестны","Фактическая телеметрия токенов: неизвестна","Режим модели и доступ: не аттестованы","Платные или массовые отправки: отключены"])add(limits,el("li",v));
+    const alerts=$("alert-list");clear(alerts);for(const v of ["D2/D3: независимая связь не подтверждена","Четыре публичных ограничения: реальный доступ, доставка, режим модели, фактические токены не подтверждены","Черновики не запускают задачи"])add(alerts,el("li",v));
+    const select=$("draft-task");if(select){clear(select);const active=current.journal.tasks.find(t=>t.number===current.journal.next_unreported&&t.implementation==="in_progress");if(active){const o=el("option","З"+active.number+" "+active.title);o.value=String(active.number);select.append(o);select.value=String(active.number);}else{const o=el("option","Нет активной задачи");o.value="";select.append(o);}select.disabled=!active;const save=$("draft-save");if(save)save.disabled=!active;}
+    if(!current.journal.tasks.some(t=>t.number===selected))selected=current.journal.next_unreported||1;renderTasks();renderDrafts();}
+  $("task-search")?.addEventListener("input",renderTasks);$("task-filter")?.addEventListener("change",renderTasks);
+  $("draft-form")?.addEventListener("submit",e=>{e.preventDefault();try{if(drafts.length>=MAX_DRAFTS)err("Лимит 50 черновиков");const task=Number($("draft-task").value);if(!current.journal.tasks.some(t=>t.number===task))err("Задача отсутствует");const id=crypto.randomUUID?.()||("draft-"+Date.now()+"-"+Math.random().toString(36).slice(2,10));const d=activeDraft({id,task,command:$("draft-command").value,priority:$("draft-priority").value,created_at:new Date().toISOString()},current.journal,current.source.revision);drafts.unshift(d);draftRevisions.set(d.id,current.source.revision);const saved=persist();$("draft-command").value="";renderDrafts();notify(saved?"Локальный черновик сохранён. Не отправлен.":"Черновик только в памяти; хранилище недоступно.");}catch(e){notify(e.message);}});
+  $("export-btn")?.addEventListener("click",()=>{const eligible=drafts.filter(isCurrentDraft);if(!eligible.length){notify("Нет актуальных черновиков для экспорта. Проверьте устаревшие локально.");return;}const blob=new Blob([JSON.stringify({schema:DRAFTS,drafts:eligible},null,2)],{type:"application/json"}),u=URL.createObjectURL(blob),a=el("a");a.href=u;a.download="hq-local-drafts.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notify("Экспортированы только актуальные локальные черновики. Устаревшие исключены.");});
+  $("import-file")?.addEventListener("change",async e=>{try{const file=e.target.files?.[0];if(!file)return;if(file.size>MAX_IMPORT)err("Файл слишком большой");const imported=parseImport(await file.text());if(imported.kind==="snapshot"){current=imported.value;sourceLabel="Локальный импорт · происхождение не проверено";selected=current.journal.next_unreported||1;render();notify("Импортирован локальный снимок. Не live.");}else{for(const d of imported.value)activeDraft(d,current.journal);const all=new Map(drafts.map(d=>[d.id,d]));for(const d of imported.value){if(all.has(d.id)&&JSON.stringify(all.get(d.id))!==JSON.stringify(d))err("Конфликт ID черновика");all.set(d.id,d);}if(all.size>MAX_DRAFTS)err("Лимит 50 черновиков");drafts=[...all.values()];const saved=persist();renderDrafts();notify(saved?"Черновики импортированы локально.":"Импорт только в память.");}}catch(e){notify(e.message);}finally{e.target.value="";}});
+  async function fetchJson(url,signal){const r=await fetch(url,{signal,credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{Accept:"application/json"}});if(!r.ok)err("Публичный источник недоступен");const reader=r.body?.getReader();if(!reader)err("Поток недоступен");let bytes=0,parts=[];for(;;){const {value,done}=await reader.read();if(done)break;bytes+=value.length;if(bytes>MAX_IMPORT){await reader.cancel();err("Ответ источника слишком большой");}parts.push(value);}const all=new Uint8Array(bytes);let pos=0;for(const p of parts){all.set(p,pos);pos+=p.length;}return strictJSON(new TextDecoder("utf-8",{fatal:true}).decode(all));}
+  $("refresh-btn")?.addEventListener("click",async()=>{const b=$("refresh-btn");b.disabled=true;const c=new AbortController(),timeout=setTimeout(()=>c.abort(),8000);try{const commit=await fetchJson("https://api.github.com/repos/"+OWNER+"/commits/"+BRANCH,c.signal);if(typeof commit?.sha!=="string"||!/^[a-f0-9]{40}$/.test(commit.sha))err("Ревизия не проверена");const observed=stamp(commit.commit?.committer?.date);const raw=await fetchJson("https://raw.githubusercontent.com/"+OWNER+"/"+commit.sha+"/coordination/task-journal.json",c.signal);const next=snapshot({schema:SNAP,source:{revision:commit.sha,observed_at:observed,kind:"public_repository"},journal:raw});if(Date.parse(next.source.observed_at)<Math.max(Date.parse(root.HQ_DATA.source.observed_at),sourceLabel.startsWith("Публичный снимок GitHub")?Date.parse(current.source.observed_at):0))err("Устаревшая ревизия");current=next;sourceLabel="Публичный снимок GitHub · не live";selected=current.journal.next_unreported||1;render();notify("Получен публичный снимок по точной ревизии.");}catch(e){notify("Обновление не удалось. Сохранён предыдущий снимок (не live).");}finally{clearTimeout(timeout);b.disabled=false;}});
+  root.addEventListener("online",()=>txt("offline-badge","Снимок, не live"));root.addEventListener("offline",()=>txt("offline-badge","Офлайн · снимок"));
+  render();
+  if("serviceWorker" in navigator&&root.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>notify("Офлайн-установка недоступна; локальный просмотр работает."));
+})(typeof globalThis==="object"?globalThis:this);
