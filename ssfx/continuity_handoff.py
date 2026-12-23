@@ -72,9 +72,16 @@ def recommend_handoff(request,journal,*,authority,active_assignments,completed_d
             or not _time(q["reserved_at"]) or not _time(q["expires_at"])
             or not q["reserved_at"]<=q["checkpoint_at"]<=now or q["expires_at"]<=q["reserved_at"]
             or q["retry_allowed"] is not False or q["dispatch_authorized"] is not False
-            or q["verified_live"] is not False or type(q["attempt_consumed"]) is not bool
+            or q["verified_live"] is not False or q["state"] not in ("reserved","unknown","observed","definitive_non_execution","released")
+            or type(q["attempt_consumed"]) is not bool
             or type(q["holds_resources"]) is not bool):
             return _result("prior_projection_mismatch")
+    if prior_projection is None or prior_projection["holds_resources"] is True:
+        if (type(active_assignments) is not list or not any(type(a) is dict and
+                a.get("task_id")==prior_intent.task_id and a.get("worker")==prior_intent.recipient
+                and a.get("worker_principal")==p["prior_principal"] and a.get("paths")==p["prior_paths"]
+                for a in active_assignments)):
+            return _result("prior_hold_not_accounted")
     if p["kind"]=="released_pre_arm":
         q=prior_projection
         if (q is None or q["state"]!="released" or q["attempt_consumed"] is not False
