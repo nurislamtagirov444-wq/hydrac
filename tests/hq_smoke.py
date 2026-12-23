@@ -283,8 +283,37 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         require(driver.evaluate("return window.__hqSmokeFetches")==expected_requests,
                 "owner refresh did not use two exact public requests")
         driver.click("#owner-give-task")
-        require(driver.evaluate("return document.querySelector(\'#owner-command\').value")=="" and
-                not visible(driver,"#owner-copy-output"), "owner refresh retained old unsent command")
+        require(driver.evaluate("return document.querySelector('#owner-command').value")==owner_sample,
+                "changed snapshot erased unsent owner text")
+        require(driver.evaluate("return document.querySelector('#owner-copy').disabled") and
+                visible(driver,"#owner-reconfirm") and visible(driver,"#owner-clear"),
+                "owner stale text can copy without explicit reconfirmation")
+        require(not visible(driver,"#owner-copy-output"), "owner stale output remained open")
+        driver.evaluate("document.querySelector(\'#owner-copy\').dispatchEvent(new MouseEvent(\'click\', {bubbles:true}))")
+        require("Черновик устарел" in text(driver,"#owner-command-status") and
+                not visible(driver,"#owner-copy-output"), "owner event handler bypassed stale gate")
+        driver.click("#owner-reconfirm")
+        wait_until(lambda: not driver.evaluate("return document.querySelector('#owner-copy').disabled"),
+                   message="owner explicit reconfirmation did not rebind valid text")
+        require(driver.evaluate("return document.querySelector('#owner-command').value")==owner_sample,
+                "owner reconfirmation erased text")
+        driver.click("#owner-copy")
+        wait_until(lambda: visible(driver,"#owner-copy-output"),message="reconfirmed owner copy missing")
+        require(driver.evaluate("return document.querySelector('#owner-copy-output').value")==
+                ("З%d\n" % next_task)+owner_sample,"owner reconfirmed copy did not use new active task")
+        driver.evaluate("window.__hqSmokeFetches=[]")
+        driver.click("#owner-refresh")
+        wait_until(lambda:driver.evaluate("return window.__hqSmokeFetches.length===2") and
+                   "Получен публичный снимок" in text(driver,"#owner-notification"),
+                   message="same revision owner refresh failed")
+        require(driver.evaluate("return document.querySelector('#owner-command').value")==owner_sample and
+                not driver.evaluate("return document.querySelector('#owner-copy').disabled"),
+                "same revision owner refresh erased or blocked valid unsent text")
+        require(driver.evaluate("return window.__hqSmokeFetches")==expected_requests,
+                "same revision refresh changed public endpoint")
+        driver.click("#owner-clear")
+        require(driver.evaluate("return document.querySelector('#owner-command').value")== "",
+                "owner clear did not empty unsent text")
         driver.command("/refresh","POST",{})
         wait_until(lambda:visible(driver,"#owner-view") and "З12" in text(driver,"#owner-current-label"),
                    message="reload did not restore pinned owner view")
@@ -342,6 +371,8 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
                    message="draft import failed")
         require(driver.evaluate("return document.querySelectorAll('#draft-history .row').length")==1,
                 "duplicate import duplicated a draft")
+        technical_unsent="Синтетический неотправленный технический текст"
+        set_control(driver,"#draft-command",technical_unsent,"input")
         driver.file("#import-file", snapshot_path)
         wait_until(lambda: text(driver, "#source-revision")==generated["source"]["revision"],
                    message="CLI snapshot import failed")
@@ -349,6 +380,31 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         require(row_count(driver)==17 and ("З%d" % next_task) in text(driver, "#task-detail h3"),
                 "imported journal incorrect")
         require("Устаревший" in text(driver, "#draft-history"), "changed source did not mark draft stale")
+        require(driver.evaluate("return document.querySelector('#draft-command').value")==technical_unsent,
+                "changed snapshot erased technical unsent text")
+        require(driver.evaluate("return document.querySelector('#draft-save').disabled") and
+                visible(driver,"#technical-compose-reconfirm") and visible(driver,"#technical-compose-clear"),
+                "technical stale text can save without explicit reconfirmation")
+        require("Текст сохранён, но устарел" in text(driver,"#technical-compose-status"),
+                "technical stale warning missing")
+        driver.evaluate("document.querySelector(\'#draft-form\').dispatchEvent(new Event(\'submit\', {bubbles:true,cancelable:true}))")
+        require("Черновик устарел" in text(driver,"#notification") and
+                driver.evaluate("return document.querySelectorAll(\'#draft-history .row\').length")==1,
+                "technical submit handler bypassed stale gate")
+        driver.click("#technical-compose-reconfirm")
+        wait_until(lambda:not driver.evaluate("return document.querySelector('#draft-save').disabled"),
+                   message="technical explicit reconfirmation did not rebind valid text")
+        require(driver.evaluate("return document.querySelector('#draft-command').value")==technical_unsent,
+                "technical reconfirmation erased text")
+        driver.file("#import-file", snapshot_path)
+        wait_until(lambda:"Импортирован локальный снимок" in text(driver,"#notification"),
+                   message="same revision technical import failed")
+        require(driver.evaluate("return document.querySelector('#draft-command').value")==technical_unsent and
+                not driver.evaluate("return document.querySelector('#draft-save').disabled"),
+                "same revision technical import erased or blocked valid unsent text")
+        driver.click("#technical-compose-clear")
+        require(driver.evaluate("return document.querySelector('#draft-command').value")== "",
+                "technical clear did not empty unsent text")
         exported.unlink()
         driver.click("#export-btn")
         wait_until(lambda: "Нет актуальных черновиков" in text(driver, "#notification"),
@@ -454,7 +510,8 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
     print("Z12_HQ_BROWSER " + json.dumps({"tasks":17,"reports":11,"active_task":12,
           "queued":5,"planned_slots":17,"desktop":[1440,900],"mobile":[390,844],
           "owner_simple_default":True,"owner_summary_routing":True,"owner_manual_copy_only":True,
-          "owner_refresh_mocked_public_snapshot":True,"owner_refresh_task":next_task,
+          "owner_refresh_mocked_public_snapshot":True,"owner_unsent_reconfirm":True,
+          "technical_unsent_reconfirm":True,"owner_refresh_task":next_task,
           "owner_refresh_reports":sum(t["reported"] for t in generated["journal"]["tasks"]),
           "owner_technical_toggle":True,
           "technical_desktop":[1440,900],"search_filter_selection":True,"local_draft_export_import":True,
