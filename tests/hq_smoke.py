@@ -4,6 +4,7 @@ No Selenium/Playwright packages, remote WebDriver, browser profile, or provider 
 import base64
 from contextlib import contextmanager
 import functools
+import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -192,6 +193,113 @@ def writable_snapshot(snapshot):
     return json.loads(json.dumps(snapshot))
 
 
+def synthetic_snapshot(canonical, active):
+    """Explicit test-only journal; its SHA is a synthetic label, not a Git commit."""
+    fixture = writable_snapshot(canonical)
+    label = "all-reported" if active is None else f"active-{active}"
+    fixture["source"]["revision"] = hashlib.sha1(("hq-smoke-fixture:"+label+":"+canonical["source"]["revision"]).encode("ascii")).hexdigest()
+    for task in fixture["journal"]["tasks"]:
+        number = task["number"]
+        done = active is None or number < active
+        task.update(title=f"Synthetic smoke fixture Z{number}", reported=done,
+                    implementation="tested" if done else "in_progress" if number == active else "queued",
+                    acceptance="partial" if done else "pending",
+                    evidence=["https://github.com/nurislamtagirov444-wq/hydrac/commit/"+fixture["source"]["revision"]],
+                    remaining="Synthetic local browser fixture; not a report of actual work.")
+    return fixture
+
+
+def expected_public_requests(snapshot):
+    return [
+        ["https://api.github.com/repos/nurislamtagirov444-wq/hydrac/commits/ssfx-current","omit","no-store","error"],
+        ["https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/"+snapshot["source"]["revision"]+"/coordination/task-journal.json","omit","no-store","error"]]
+
+
+def mock_public_snapshot(driver, snapshot):
+    driver.evaluate("const snap=arguments[0];window.__hqSmokeFetches=[];window.fetch=(u,o)=>{"
+                    "window.__hqSmokeFetches.push([String(u),o.credentials,o.cache,o.redirect]);"
+                    "const root='https://api.github.com/repos/nurislamtagirov444-wq/hydrac/commits/ssfx-current';"
+                    "const raw='https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/'+snap.source.revision+'/coordination/task-journal.json';"
+                    "const body=u===root?{sha:snap.source.revision,commit:{committer:{date:snap.source.observed_at}}}:u===raw?snap.journal:null;"
+                    "return body?Promise.resolve(new Response(JSON.stringify(body),{status:200})):Promise.reject(new Error('unexpected URL'));};",
+                    snapshot)
+
+
+def check_final_snapshot(driver, snapshot, path, *, label):
+    tasks = snapshot["journal"]["tasks"]
+    next_task = next((t for t in tasks if not t["reported"]), None)
+    active = next_task["number"] if next_task and next_task["implementation"]=="in_progress" else None
+    reported = sum(t["reported"] for t in tasks)
+    queued = sum(t["implementation"]=="queued" for t in tasks)
+    # Both owner refresh and technical import must represent exactly this local/mock state.
+    if visible(driver,"#technical-view"):
+        driver.click("#owner-back")
+    mock_public_snapshot(driver,snapshot)
+    driver.click("#owner-refresh")
+    wait_until(lambda:driver.evaluate("return window.__hqSmokeFetches.length===2") and
+               "Получен публичный снимок" in text(driver,"#owner-notification"),
+               message="final-state mock refresh failed: "+label)
+    require(driver.evaluate("return window.__hqSmokeFetches")==expected_public_requests(snapshot),
+            "final-state refresh called unexpected endpoint")
+    require("отчёты %d/17"%reported in text(driver,"#owner-source-label") and
+            "Публичный снимок GitHub · не live" in text(driver,"#owner-source-label"),
+            "final-state owner source/report count")
+    if active is not None:
+        require(text(driver,"#owner-current-label").startswith("З%d ·"%active),"incorrect active owner task")
+    elif next_task is None:
+        require(text(driver,"#owner-current-label")=="Все отчёты отражены в журнале",
+                "completed journal fabricated active task")
+    else:
+        require("Следующая: З%d"%next_task["number"] in text(driver,"#owner-current-label"),
+                "queued task was presented as active")
+    driver.click("#owner-active")
+    cards=driver.evaluate("return document.querySelectorAll('#owner-content .owner-task-card').length")
+    if next_task is None:
+        require(cards==0 and "Активных задач по снимку нет" in text(driver,"#owner-content"),
+                "completed owner list fabricated current work")
+    driver.click("#owner-give-task")
+    if active is not None:
+        require(visible(driver,"#owner-copy"),"active owner copy unavailable")
+        set_control(driver,"#owner-command","Synthetic final-state draft","input")
+        driver.click("#owner-copy")
+        wait_until(lambda:visible(driver,"#owner-copy-output"),message="final-state copy failed")
+        require(driver.evaluate("return document.querySelector('#owner-copy-output').value")==
+                "З%d\nSynthetic final-state draft"%active,"copy not bound to active final-state task")
+        driver.click("#owner-clear")
+    else:
+        require(not visible(driver,"#owner-copy") and "Активной задачи по этому снимку нет" in text(driver,"#owner-content"),
+                "no-active owner composer available")
+    require(driver.evaluate("return window.__hqSmokeFetches")==expected_public_requests(snapshot),
+            "final-state owner copy/controls triggered external request")
+    driver.click("#owner-technical")
+    driver.file("#import-file",path)
+    wait_until(lambda:"Импортирован локальный снимок" in text(driver,"#notification") and
+               text(driver,"#source-revision")==snapshot["source"]["revision"],
+               message="final-state local import failed")
+    require("Локальный импорт" in text(driver,"#source-label") and row_count(driver)==17,
+            "final-state import source or task count")
+    require(driver.evaluate("return [...document.querySelectorAll('#summary-grid .metric-value')].map(e=>e.innerText)")
+            ==[f"{reported}/17",str(int(active is not None)),str(queued),"17"],"final-state summary mismatch")
+    set_control(driver,"#task-filter","active","change")
+    require(row_count(driver)==int(active is not None),"final-state active filter mismatch")
+    set_control(driver,"#task-filter","all","change")
+    options=driver.evaluate("return [...document.querySelectorAll('#draft-task option')].map(e=>e.value)")
+    require(options==([str(active)] if active is not None else [""]),"final-state draft task options")
+    if active is None:
+        require(driver.evaluate("return document.querySelector('#draft-task').disabled && document.querySelector('#draft-save').disabled"),
+                "no-active technical composer enabled")
+        before=driver.evaluate("return document.querySelectorAll('#draft-history .row').length")
+        set_control(driver,"#draft-command","Synthetic blocked final-state draft","input")
+        driver.evaluate("document.querySelector('#draft-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
+        require(driver.evaluate("return document.querySelectorAll('#draft-history .row').length")==before,
+                "no-active technical submit created a draft")
+        driver.click("#technical-compose-clear")
+    require(driver.evaluate("return window.__hqSmokeFetches")==expected_public_requests(snapshot),
+            "final-state import/composer triggered external request")
+    return {"scenario":label,"next_unreported":next_task["number"] if next_task else None,
+            "active_task":active,"reported":reported,"queued":queued,"mock_refresh":True,"local_import":True}
+
+
 def smoke(app, snapshot_path, output, browser, driver_binary):
     require(os.getuid() != 0 and {name for _, name in socket.if_nameindex()} == {"lo"},
             "browser smoke requires non-root loopback only")
@@ -200,9 +308,20 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
     require(generated["schema"]=="ssfx.hq.snapshot.v1", "unexpected CLI snapshot schema")
     require([t["number"] for t in generated["journal"]["tasks"]] == list(range(1,18)),
             "journal tasks mismatch")
-    next_task = next((t["number"] for t in generated["journal"]["tasks"] if not t["reported"]), None)
-    require(next_task is not None and next_task < 17, "fixture requires an unfinished task and later queued row")
-    with browser_session(app, browser, driver_binary) as (driver, url, downloads):
+    canonical, canonical_path = generated, snapshot_path
+    canonical_next = next((t["number"] for t in canonical["journal"]["tasks"] if not t["reported"]), None)
+    use_fixture = canonical_next is None or canonical_next >= 17 or canonical["journal"]["tasks"][canonical_next-1]["implementation"]!="in_progress"
+    with tempfile.TemporaryDirectory(prefix="ssfx-hq-fixtures-") as fixture_dir, browser_session(app, browser, driver_binary) as (driver, url, downloads):
+        fixture_dir = Path(fixture_dir)
+        if use_fixture:
+            generated = synthetic_snapshot(canonical, 16)
+            snapshot_path = fixture_dir/"active-queued.json"
+            snapshot_path.write_text(json.dumps(generated),encoding="utf-8")
+        next_task=next(t["number"] for t in generated["journal"]["tasks"] if not t["reported"])
+        require(next_task<17 and generated["journal"]["tasks"][next_task-1]["implementation"]=="in_progress",
+                "transition fixture requires active task and later queued row")
+        transition_journal=fixture_dir/"transition-journal.json"
+        transition_journal.write_text(json.dumps(generated["journal"]),encoding="utf-8")
         driver.navigate(url)
         driver.cdp("Emulation.setEmulatedMedia", {"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
         driver.viewport(1440, 900)
@@ -421,7 +540,7 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
             stale_draft = Path(tmp)/"stale-draft.json"
             with stale_draft.open("w",encoding="utf-8") as file:
                 subprocess.run([sys.executable,"-m","ssfx.hq_cli","draft",
-                                "--journal","coordination/task-journal.json",
+                                "--journal",str(transition_journal),
                                 "--revision",bundled_revision,
                                 "--observed-at","2026-12-23T18:25:03Z",
                                 "--request",str(stale_request)],stdout=file,check=True,timeout=10)
@@ -476,6 +595,22 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
             wait_until(lambda: "<b id=smoke-inert>" not in text(driver, "#task-detail h3"),
                        message="valid snapshot did not restore")
 
+        # Always exercise real canonical snapshot separately from the transition fixture.
+        # Also test both final-state variants using explicit synthetic rows where absent.
+        driver.evaluate("window.__hqNativeFetch=window.fetch")
+        final_matrix=[check_final_snapshot(driver,canonical,canonical_path,label="actual-canonical")]
+        final_revision=canonical["source"]["revision"]
+        for active,label in ((17,"synthetic-active-17"),(None,"synthetic-all-reported")):
+            actual_active=final_matrix[0]["active_task"]
+            actual_all=final_matrix[0]["next_unreported"] is None
+            if (active==17 and actual_active==17) or (active is None and actual_all):
+                continue
+            fixture=synthetic_snapshot(canonical,active)
+            path=fixture_dir/(label+".json")
+            path.write_text(json.dumps(fixture),encoding="utf-8")
+            final_matrix.append(check_final_snapshot(driver,fixture,path,label=label))
+            final_revision=fixture["source"]["revision"]
+        driver.evaluate("window.fetch=window.__hqNativeFetch;delete window.__hqNativeFetch")
         # Actual installed service worker must control page before offline reload.
         wait_until(lambda: driver.evaluate("return !!navigator.serviceWorker.controller"),
                    seconds=20, message="service worker did not control app")
@@ -485,7 +620,7 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         driver.click("#refresh-btn")
         wait_until(lambda: "Обновление не удалось" in text(driver, "#notification"),
                    seconds=12, message="offline refresh failed to retain snapshot")
-        require(text(driver, "#source-revision")==generated["source"]["revision"],
+        require(text(driver, "#source-revision")==final_revision,
                 "offline refresh replaced known snapshot")
         driver.command("/refresh","POST",{})
         wait_until(lambda:visible(driver,"#owner-view") and "З12" in text(driver,"#owner-current-label"),
@@ -511,8 +646,10 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
           "queued":5,"planned_slots":17,"desktop":[1440,900],"mobile":[390,844],
           "owner_simple_default":True,"owner_summary_routing":True,"owner_manual_copy_only":True,
           "owner_refresh_mocked_public_snapshot":True,"owner_unsent_reconfirm":True,
-          "technical_unsent_reconfirm":True,"owner_refresh_task":next_task,
-          "owner_refresh_reports":sum(t["reported"] for t in generated["journal"]["tasks"]),
+          "technical_unsent_reconfirm":True,"owner_refresh_task":canonical_next,
+          "owner_refresh_reports":sum(t["reported"] for t in canonical["journal"]["tasks"]),
+          "transition_fixture_synthetic":use_fixture,"transition_fixture_task":next_task,
+          "final_state_matrix":final_matrix,
           "owner_technical_toggle":True,
           "technical_desktop":[1440,900],"search_filter_selection":True,"local_draft_export_import":True,
           "invalid_snapshot_preserved":True,"inert_markup":True,"stale_export_blocked":True,"stale_structured_rebind_blocked":True,
