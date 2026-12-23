@@ -75,7 +75,11 @@ def recommend_handoff(request,journal,*,authority,active_assignments,completed_d
             or q["retry_allowed"] is not False or q["dispatch_authorized"] is not False
             or q["verified_live"] is not False or q["state"] not in ("reserved","unknown","observed","definitive_non_execution","released")
             or type(q["attempt_consumed"]) is not bool
-            or type(q["holds_resources"]) is not bool):
+            or type(q["holds_resources"]) is not bool
+            or q["holds_resources"] != (q["state"]!="released")
+            or (q["state"]=="reserved" and q["attempt_consumed"] is not False)
+            or (q["state"] in ("unknown","observed","definitive_non_execution")
+                and q["attempt_consumed"] is not True)):
             return _result("prior_projection_mismatch")
     if prior_projection is None or prior_projection["holds_resources"] is True:
         if (type(active_assignments) is not list or not any(type(a) is dict and
