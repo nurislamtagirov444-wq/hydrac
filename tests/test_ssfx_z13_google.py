@@ -115,7 +115,7 @@ class BoundGoogleTests(unittest.TestCase):
                       observed_binding={**self.i.binding,"tab_id":"other"})
         self.assertFalse(self.q.get(self.i.operation_id)["pre_send_consumed"])
         self.assertTrue(self.consume(lease)["pre_send_consumed"])
-        self.rejected("ui_context_binding_mismatch",self.settle,lease,
+        self.rejected("observed_context_mismatch",self.settle,lease,
                       observed_context={**self.i.context_binding,"source_sha":"e"*40})
         self.assertEqual(self.settle(lease)["state"],"received_ui_observed")
 
