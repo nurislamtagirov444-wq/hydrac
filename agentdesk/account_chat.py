@@ -64,8 +64,8 @@ def _events(rsp):
             if not line:
                 if lines:
                     data = b'\n'.join(lines)
-                    if data != b'[DONE]':
-                        ev = _json(data); require(isinstance(ev,dict), 'invalid event'); yield ev
+                    require(data != b'[DONE]', 'terminal marker before response completion; no automatic retry')
+                    ev = _json(data); require(isinstance(ev,dict), 'invalid event'); yield ev
                 lines, event_bytes = [], 0
             elif line.startswith(b'data:'):
                 val = line[5:]
@@ -116,7 +116,7 @@ class AccountChat:
         require(effort is None or effort in cat[model]['efforts'], 'exact reasoning effort not available for this transport')
         body={'model':model,'input':clean,'store':False,'stream':True}
         if effort is not None: body['reasoning']={'effort':effort}
-        chunks={}; chars=0; response_id=None; sequence=-1
+        chunks={}; closed_parts=set(); chars=0; response_id=None; sequence=-1
         with _open('/v1/responses',self._token,body) as r:
             for ev in _events(r):
                 kind=ev.get('type'); seq=ev.get('sequence_number')
@@ -131,12 +131,21 @@ class AccountChat:
                     response_id=rid
                     continue
                 require(response_id is not None,'stream missing response creation')
-                if kind in ('response.output_text.delta','response.refusal.delta'):
+                if 'response' in ev:
+                    nested=ev['response']
+                    require(isinstance(nested,dict) and nested.get('id')==response_id,'contradictory stream response identity')
+                if kind in ('response.output_text.delta','response.refusal.delta','response.output_text.done','response.refusal.done'):
                     item=ev.get('item_id'); oi=ev.get('output_index'); ci=ev.get('content_index')
                     require(isinstance(item,str) and 0<len(item)<=256 and type(oi) is int and 0<=oi<1024 and type(ci) is int and 0<=ci<1024,'invalid stream item identity')
+                    key=(oi,ci,item,kind.split('.')[1])
+                    require(key not in closed_parts,'stream text already finalized')
+                    if kind.endswith('.done'):
+                        value=ev.get('refusal' if key[3]=='refusal' else 'text')
+                        require(isinstance(value,str) and key in chunks and value==''.join(chunks[key]),'text completion does not match streamed item')
+                        closed_parts.add(key)
+                        continue
                     delta=ev.get('delta');require(isinstance(delta,str),'invalid text delta')
                     chars+=len(delta);require(chars<=262144,'response exceeds text limit')
-                    key=(oi,ci,item,kind.split('.')[1])
                     require(key in chunks or len(chunks)<1024,'too many stream parts')
                     chunks.setdefault(key,[]).append(delta)
                 if kind=='response.completed':
@@ -165,5 +174,5 @@ class AccountChat:
                             'requested_model':model,'requested_effort':effort,'reported_model':rm if isinstance(rm,str) else None,
                             'reported_effort':re if isinstance(re,str) else None,'model_match':None if not isinstance(rm,str) else model==rm,
                             'effort_match':None if effort is None or not isinstance(re,str) else effort==re,
-                            'effort_attested':False}
+                            'effort_attested':False,'sse_coherent':True}
         raise ChatError('stream ended without completed inference; no automatic retry')
