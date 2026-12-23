@@ -230,17 +230,26 @@ class FinalAuditTests(unittest.TestCase):
                 row.update(visual_status=status, visual=refs)
                 self.rejected()
 
-    def test_z17_preliminary_snapshot_does_not_invent_final_ci_or_visual(self):
+    def test_z17_preliminary_and_later_evidence_do_not_replace_journal(self):
         row = self.index["tasks"][-1]
+        self.assertEqual(["source"], [ref["kind"] for ref in row["evidence"]])
+        self.assertEqual("no_visual", row["visual_status"])
+        self.assertEqual(17, self.validate()["next_unreported"])
         row["limitations"] = []
         self.rejected()
-        row["limitations"] = ["Integration is pending."]
+        row["limitations"] = ["Integration evidence is metadata only."]
+        # These represent a later D1 integration update, not proof of actual CI.
         row["evidence"].append(reference("ci", "verified_metadata", "/actions/runs/123"))
-        self.rejected()
-        row["evidence"].pop()
         row["visual_status"] = "artifact_link"
         row["visual"] = [reference("artifact", "verified_metadata", "/actions/runs/123/artifacts/456")]
-        self.rejected()
+        result = self.validate()
+        self.assertEqual(17, result["next_unreported"])
+        self.assertEqual(16, result["reported_count"])
+        self.assertEqual(1, result["acceptance_counts"]["pending"])
+        self.assertEqual(1, result["visual_link_count"])
+        self.assertEqual(16, result["no_visual_count"])
+        self.assertIs(result["latest_verified"], False)
+        self.assertIs(result["product_acceptance_verified"], False)
 
 
 if __name__ == "__main__":
