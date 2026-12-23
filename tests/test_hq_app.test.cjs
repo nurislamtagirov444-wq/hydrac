@@ -86,6 +86,9 @@ test("structured CLI command cannot be rebound across revision or unsafe scope",
   const old=wrap({...cli,base_sha:"b".repeat(40)});
   assert.equal(hq.activeDraft(old,j).task,12); // older import can remain visibly inert
   assert.throws(()=>hq.activeDraft(old,j,revision),/base_sha/);
+  // Actual HQ CLI draft scope is relay path_ok (ASCII segments).
+  // Portable Unicode references in task_protocol are a separate contract.
+  assert.throws(()=>hq.activeDraft(wrap({...cli,scope:["Документы/файл 1.md"]}),j,revision),/ASCII/);
   for(const bad of [{dispatch:true},{scope:["../escape"]},{scope:[".env"]},{scope:["hq","hq/app.js"]},{recipient:"D4-01"},{repository:"other/repo"}]){
     assert.throws(()=>hq.activeDraft(wrap({...cli,...bad}),j,revision));
   }
