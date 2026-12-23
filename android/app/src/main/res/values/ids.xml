@@ -1,0 +1,6 @@
+<resources>
+    <item type="id" name="fx_tab_prompt" />
+    <item type="id" name="fx_prompt" />
+    <item type="id" name="fx_demo" />
+    <item type="id" name="fx_result" />
+</resources>

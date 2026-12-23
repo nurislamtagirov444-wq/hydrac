@@ -7,7 +7,8 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import javax.net.ssl.HttpsURLConnection;
-import org.json.JSONObject;
+import org.json.*;
+import java.util.HashSet;
 
 public final class FxClient {
   private static final int CAP = 256 * 1024;
@@ -19,6 +20,89 @@ public final class FxClient {
     if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null || u.getRawUserInfo() != null || u.getRawQuery() != null || u.getRawFragment() != null || !("".equals(u.getRawPath()) || "/".equals(u.getRawPath())) || u.getPort() == 0 || u.getPort() > 65535) throw new IOException("Нужен HTTPS-адрес шлюза без пути, логина и параметров");
     if (token == null || !token.matches("[A-Za-z0-9._~-]{32,256}")) throw new IOException("Некорректный токен локального шлюза");
     this.origin = "https://" + u.getRawAuthority(); this.token = token;
+  }
+  public JSONObject profiles() throws IOException {
+    return parseProfiles(call("/v1/profiles", null));
+  }
+
+  private static IOException invalidCatalog() {
+    return new IOException("Некорректный список профилей шлюза");
+  }
+  private static String field(JSONObject row, String name) throws IOException {
+    Object v=row.opt(name);
+    if (!(v instanceof String)) throw invalidCatalog();
+    return (String)v;
+  }
+  private static JSONArray list(JSONObject row,String name,int min,int max) throws IOException {
+    JSONArray a=row.optJSONArray(name);
+    if(a==null || a.length()<min || a.length()>max) throw invalidCatalog();
+    return a;
+  }
+
+  // Check size and nesting before allocating a recursive JSON object graph.
+  private static void guardCatalog(String s) throws IOException {
+    if(s==null || s.length()>CAP || s.getBytes(StandardCharsets.UTF_8).length>CAP) throw invalidCatalog();
+    int depth=0; boolean quoted=false, escaped=false;
+    for(int i=0;i<s.length();i++) {
+      char c=s.charAt(i);
+      if(quoted){
+        if(c<32) throw invalidCatalog();
+        if(escaped) escaped=false;
+        else if(c=='\\') escaped=true;
+        else if(c=='"') quoted=false;
+      } else if(c=='"') quoted=true;
+      else if(c=='['||c=='{'){ if(++depth>12) throw invalidCatalog(); }
+      else if(c==']'||c=='}'){ if(--depth<0) throw invalidCatalog(); }
+      else if(c=='\''||c=='/'||c=='#'||(c<32&&c!='\n'&&c!='\r'&&c!='\t')) throw invalidCatalog();
+    }
+    if(quoted||depth!=0) throw invalidCatalog();
+  }
+
+  static JSONObject parseProfiles(String json) throws IOException {
+    guardCatalog(json);
+    try {
+      JSONTokener t=new JSONTokener(json); Object v=t.nextValue();
+      if(!(v instanceof JSONObject) || t.nextClean()!=0) throw invalidCatalog();
+      JSONObject src=(JSONObject)v; String mode=field(src,"mode");
+      if(!mode.matches("demo|live")) throw invalidCatalog();
+      JSONArray rows=list(src,"profiles",0,256), cleanRows=new JSONArray();
+      HashSet<String> seen=new HashSet<>();
+      for(int i=0;i<rows.length();i++){
+        JSONObject row=rows.optJSONObject(i);
+        if(row==null) throw invalidCatalog();
+        String p=field(row,"provider"), a=field(row,"profile"), label=field(row,"display_name"), status=field(row,"status");
+        target(p,a);
+        if(!seen.add(p+":"+a) || label.trim().isEmpty() || label.length()>128) throw invalidCatalog();
+        for(int q=0;q<label.length();q++){
+          char c=label.charAt(q);
+          if(Character.isISOControl(c)||Character.getType(c)==Character.FORMAT||c==0x2028||c==0x2029) throw invalidCatalog();
+        }
+        Object connected=row.opt("connected");
+        if(!(connected instanceof Boolean) || !Boolean.FALSE.equals(row.opt("verified_live")) ||
+           !status.matches("demo|local_authorization_present|not_connected|local_state_unusable") ||
+           ("demo".equals(mode)!="demo".equals(status)) ||
+           (((Boolean)connected).booleanValue()!="local_authorization_present".equals(status))) throw invalidCatalog();
+        JSONArray models=list(row,"models",1,256), cm=new JSONArray();
+        HashSet<String> mi=new HashSet<>();
+        for(int j=0;j<models.length();j++){
+          JSONObject m=models.optJSONObject(j);
+          if(m==null) throw invalidCatalog();
+          String id=field(m,"id");
+          if(!id.matches("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")||!mi.add(id)) throw invalidCatalog();
+          JSONArray efforts=list(m,"efforts",1,8), ce=new JSONArray();
+          HashSet<String> ei=new HashSet<>();
+          for(int k=0;k<efforts.length();k++){
+            Object e=efforts.opt(k);
+            if(!(e instanceof String)||!((String)e).matches("default|none|minimal|low|medium|high|xhigh|max")||!ei.add((String)e)) throw invalidCatalog();
+            ce.put(e);
+          }
+          cm.put(new JSONObject().put("id",id).put("efforts",ce));
+        }
+        cleanRows.put(new JSONObject().put("provider",p).put("profile",a).put("display_name",label)
+          .put("connected",connected).put("status",status).put("verified_live",false).put("models",cm));
+      }
+      return new JSONObject().put("mode",mode).put("profiles",cleanRows);
+    } catch(JSONException e){ throw invalidCatalog(); }
   }
   public String providers() throws IOException { return call("/v1/providers", null); }
   private static void target(String provider, String profile) throws IOException {

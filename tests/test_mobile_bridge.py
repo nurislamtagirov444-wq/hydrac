@@ -64,6 +64,11 @@ class Wire(unittest.TestCase):
                     finally:c.close()
                 h={'Authorization':'Bearer '+server.token}
                 self.assertEqual(request('GET','/v1/providers')[0],401)
+                self.assertEqual(request('GET','/v1/profiles'),(401,{'error':'unauthorized'}))
+                code,inventory=request('GET','/v1/profiles',head=h)
+                self.assertEqual((code,inventory['mode']),(200,'demo'))
+                self.assertEqual([(x['provider'],x['profile'],x['display_name'],x['status'],x['connected'],x['verified_live']) for x in inventory['profiles']],[('chatgpt','default','default','demo',False,False),('gemini','default','default','demo',False,False)])
+                self.assertEqual(inventory['profiles'][0]['models'],[{'id':'demo-chatgpt','efforts':['default']}])
                 self.assertEqual(request('GET','/v1/providers',head={**h,'Origin':'https://example.com'})[0],403)
                 self.assertEqual(request('GET','/v1/providers',head=h)[1]['mode'],'demo')
                 self.assertEqual(request('GET','/v1/models?provider=chatgpt&profile=default',head=h)[1]['models'][0]['id'],'demo-chatgpt')
