@@ -36,7 +36,7 @@ KNOWN_VISUALS = {
     4: {("51267241409", "17635505141"), ("51267241409", "17634402667")},
     5: {("51268509153", "17634693673")},
     6: {("51349030071", "17669536679")},
-    12: {("51409336270", "17695346384")},
+    12: {("51409336270", "17695346384"), ("51411448566", "17696751198")},
 }
 
 
@@ -95,9 +95,14 @@ class Z17EvidenceTests(unittest.TestCase):
                 self.assertEqual(set(row), ROW_KEYS)
                 self.assertIs(type(row["number"]), int)
                 self.assertEqual(row["number"], number)
-                for key in ("short_title", "summary", "limitations"):
+                for key in ("short_title", "summary"):
                     self.assertIs(type(row[key]), str)
                     self.assertTrue(row[key].strip())
+                self.assertIs(type(row["limitations"]), list)
+                self.assertTrue(row["limitations"])
+                for limitation in row["limitations"]:
+                    self.assertIs(type(limitation), str)
+                    self.assertTrue(limitation.strip())
 
     def test_evidence_records_and_repository_links(self):
         for row in self.index["tasks"]:
@@ -168,6 +173,30 @@ class Z17EvidenceTests(unittest.TestCase):
         for item in row["visual"]:
             self.assertIn(ART.fullmatch(tail_of(item["url"])).group(1), runs - prior_runs)
 
+    def test_android_failure_and_shared_browser_artifacts(self):
+        rows = {r["number"]: r for r in self.index["tasks"]}
+        evidence = {tail_of(i["url"]): i for i in rows[1]["evidence"]}
+        for job, result in (("158333064085", "success"), ("158333270943", "failure")):
+            item = evidence["actions/runs/51258016400/job/" + job]
+            self.assertEqual((item["kind"], item["availability"]), ("ci", "verified_metadata"))
+            self.assertIn(result, item["label"])
+        self.assertIn("failure", evidence["actions/runs/51258016400"]["label"])
+        self.assertEqual(evidence["actions/runs/51258016400/artifacts/17629958925"]["kind"], "artifact")
+        self.assertEqual(rows[1]["visual"], [])
+        for number, run, artifact in (
+            (13, "51414073639", "17697400980"),
+            (14, "51416844871", "17699230603"),
+            (15, "51420446186", "17697504926"),
+            (16, "51423257708", "17700479118"),
+        ):
+            with self.subTest(number=number):
+                matches = [i for i in rows[number]["evidence"]
+                           if tail_of(i["url"]) == f"actions/runs/{run}/artifacts/{artifact}"]
+                self.assertEqual(len(matches), 1)
+                self.assertEqual((matches[0]["kind"], matches[0]["availability"]),
+                                 ("artifact", "verified_metadata"))
+                self.assertEqual(rows[number]["visual"], [])
+
     def test_strict_parser_and_link_boundary(self):
         with self.assertRaises(ValueError):
             json.loads('{"x":1,"x":2}', object_pairs_hook=unique)
@@ -176,7 +205,8 @@ class Z17EvidenceTests(unittest.TestCase):
         for url in ("http://github.com/nurislamtagirov444-wq/hydrac/issues/7",
                     PREFIX + "blob/main/../file", PREFIX + "blob/main/.env",
                     PREFIX + "actions/runs/1?view=full", PREFIX + "issues/0",
-                    PREFIX + "blob/main/ghp_fixture", PREFIX + "blob/main/%2e/file"):
+                    PREFIX + "blob/main/ghp_fixture", PREFIX + "blob/main/%2e/file", PREFIX + "blob/main/file#L1",
+                    PREFIX + "actions/runs/1/attempts/2"):
             with self.subTest(), self.assertRaises(ValueError):
                 tail_of(url)
 
