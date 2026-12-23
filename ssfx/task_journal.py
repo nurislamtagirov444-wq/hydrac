@@ -9,7 +9,8 @@ REPORT_STATES = {"delivered", "documented", "tested", "blocked", "cancelled"}
 PENDING_STATES = {"queued", "in_progress"}
 
 def validate(journal):
-    if type(journal) is not dict or journal.get("schema") != 1 or type(journal.get("tasks")) is not list:
+    if (type(journal) is not dict or type(journal.get("schema")) is not int
+            or journal["schema"] != 1 or type(journal.get("tasks")) is not list):
         raise ValueError("invalid journal")
     next_number = None
     for i, t in enumerate(journal["tasks"], 1):
@@ -17,8 +18,15 @@ def validate(journal):
             raise ValueError("non-consecutive or duplicate task")
         if type(t.get("reported")) is not bool:
             raise ValueError("reported must be boolean")
-        if not isinstance(t.get("evidence"), list) or not t["evidence"]:
-            raise ValueError("missing evidence references")
+        evidence = t.get("evidence")
+        if (type(evidence) is not list or not 1 <= len(evidence) <= 64
+                or any(type(ref) is not str or not ref.strip() or len(ref) > 2048
+                       or any(ord(char) < 32 or ord(char) == 127 for char in ref)
+                       for ref in evidence)):
+            raise ValueError("invalid evidence references")
+        # References are syntactic opaque strings, not proof of authenticity.
+        if type(t.get("implementation")) is not str:
+            raise ValueError("invalid implementation state")
         if t["reported"]:
             if next_number is not None or t.get("implementation") not in REPORT_STATES:
                 raise ValueError("report cannot skip prior tasks or precede outcome")
