@@ -51,3 +51,19 @@ test("reject forged source revision array and invalid timestamp",()=>{
   const s=clone(source);s.source.revision=[source.source.revision];assert.throws(()=>hq.snapshot(s));
   const other=clone(source);other.source.observed_at="2026-02-31T12:00:00Z";assert.throws(()=>hq.snapshot(other));
 });
+
+test("draft creation and import validation allow only current active task",()=>{
+  const j=hq.snapshot(source).journal;
+  assert.deepEqual(hq.activeDraft(draft(),j),draft());
+  assert.throws(()=>hq.activeDraft({...draft(),task:13},j));
+  assert.throws(()=>hq.activeDraft({...draft(),task:11},j));
+  const next=clone(source);next.journal.tasks[11].implementation="queued";
+  assert.throws(()=>hq.activeDraft(draft(),hq.snapshot(next).journal));
+});
+test("duplicate keys rejected at every depth, including escape aliases",()=>{
+  for(const raw of ['{"schema":"x","schema":"y"}','{"x":{"a":1,"\\u0061":2}}','[{"a":1,"a":2}]']){
+    assert.throws(()=>hq.strictJSON(raw));
+  }
+  assert.deepEqual(hq.strictJSON('{"a":"escaped \\" quote","b":[true,null,-2.5]}'),{a:'escaped " quote',b:[true,null,-2.5]});
+  assert.throws(()=>hq.strictJSON("[".repeat(34)+"0"+"]".repeat(34)));
+});
