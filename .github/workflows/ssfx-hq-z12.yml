@@ -145,7 +145,7 @@ jobs:
           print("PASS: Z12 HQ local CLI status, no live claims")
           PY
           "$node" --test tests/test_hq_app.test.cjs | tee "$private/hq-node.log"
-          awk '/^# tests /{n=$3}/^# pass /{p=$3}/^# fail /{f=$3}/^# skipped /{s=$3}END{exit !(n>=10&&p==n&&f==0&&s==0)}' "$private/hq-node.log"
+          awk '/^# tests /{n=$3}/^# pass /{p=$3}/^# fail /{f=$3}/^# skipped /{s=$3}END{exit !(n>=12&&p==n&&f==0&&s==0)}' "$private/hq-node.log"
           "$python" tests/hq_smoke.py hq "$private/snapshot.json" dist/hq-z12 "$browser" "$driver"
           "$python" - <<'PY'
           from pathlib import Path
