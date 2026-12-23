@@ -1,0 +1,185 @@
+"""Offline watchdog regression tests; synthetic identities, no external actions."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from ssfx.watchdog import Watchdog, WatchdogError, WatchKey
+
+
+REV = "a" * 40
+DIGEST = "b" * 64
+
+
+def journal(active=True):
+    return {"schema": 1, "tasks": [
+        {"number": 1, "reported": not active,
+         "implementation": "in_progress" if active else "tested", "evidence": ["fixture"]},
+        {"number": 2, "reported": False, "implementation": "queued", "evidence": ["fixture"]},
+    ]}
+
+
+class WatchdogTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "watchdog.sqlite3"
+        self.w = Watchdog(self.path)
+        self.key = WatchKey("task-a", REV, "worker-a", "op-a")
+        self.j = journal()
+
+    def register(self, key=None, **changes):
+        args = dict(journal=self.j, owner_number=1, deadline_at=120, now=100,
+                    event_driven=True)
+        args.update(changes)
+        return self.w.register(key or self.key, **args)
+
+    def event(self, event_id, kind, now=110, source="monitor", key=None,
+              evidence_digest=DIGEST, reason=None):
+        return self.w.record(key or self.key, event_id, source=source,
+                             evidence_kind=kind, evidence_digest=evidence_digest,
+                             observed_at=now, reason=reason)
+
+    def read(self, now=110, key=None, j=None):
+        return self.w.project(key or self.key, journal=j or self.j, now=now)
+
+    def alert(self, now=120, key=None, j=None):
+        return self.w.claim_alert(key or self.key, journal=j or self.j, now=now)
+
+    def rejected(self, code, fn, *args, **kwargs):
+        with self.assertRaises(WatchdogError) as cx:
+            fn(*args, **kwargs)
+        self.assertEqual(cx.exception.code, code)
+
+    def test_journal_gate_and_immutable_attempt(self):
+        self.rejected("inactive_owner_task", self.register, owner_number=2)
+        self.rejected("inactive_owner_task", self.register, journal=journal(False))
+        self.assertTrue(self.register())
+        self.assertFalse(self.register(now=101))
+        self.rejected("registration_conflict", self.register, deadline_at=121)
+        self.rejected("revision_conflict", self.register, replace(self.key, revision="c"*40))
+        self.rejected("unknown_attempt", self.read, key=replace(self.key, operation_id="other"))
+        # The monitor does not alter the owner journal or start a later task.
+        self.assertEqual(self.j, journal())
+        self.assertFalse(self.read(j=journal(False))["active_owner_task"])
+        self.assertIsNone(self.alert(j=journal(False)))
+
+    def test_event_driven_deadline_and_no_fictitious_heartbeat(self):
+        self.register()
+        pending = self.read(now=119)
+        self.assertEqual(pending["state"], "pending")
+        self.assertEqual(pending["recommendation"], "wait_event")
+        self.assertEqual(pending["next_wake_at"], 120)
+        self.assertIsNone(pending["last_evidence_at"])
+        self.assertIsNone(self.alert(now=119))
+        expired = self.read(now=120)
+        self.assertEqual(expired["state"], "unknown")
+        self.assertEqual(expired["reason"], "deadline_missed")
+        self.assertEqual(expired["recorded_state"], "pending")
+        self.assertEqual(expired["recommendation"], "reconcile_only")
+        self.assertFalse(expired["runtime_identity_attested"])
+        self.assertFalse(expired["worker_hung_confirmed"])
+        self.assertIsNone(expired["last_evidence_at"])
+        self.assertEqual(self.read(now=121)["state"], "unknown")
+        other = replace(self.key, operation_id="op-b")
+        self.register(other, event_driven=False)
+        self.assertEqual(self.read(now=119, key=other)["recommendation"], "check_at_deadline")
+
+    def test_duplicate_collision_wrong_revision_and_clock_rollback(self):
+        self.register()
+        self.assertTrue(self.event("auth", "coordinator_assignment", now=101))
+        self.assertFalse(self.event("auth", "coordinator_assignment", now=117))
+        self.assertEqual(self.read()["last_evidence_at"], 101)
+        self.rejected("event_id_collision", self.event, "auth", "coordinator_assignment",
+                      now=110, evidence_digest="c"*64)
+        self.rejected("revision_conflict", self.event, "stale", "self_report",
+                      key=replace(self.key, revision="c"*40), source=self.key.participant)
+        other = replace(self.key, operation_id="another")
+        self.register(other)
+        self.rejected("event_id_collision", self.event, "auth", "coordinator_assignment", key=other)
+        self.rejected("clock_rollback", self.event, "past", "self_report", now=100,
+                      source=self.key.participant)
+        self.assertTrue(self.event("notice", "transport_receipt", now=112))
+        self.assertEqual(self.read(now=113)["last_evidence_at"], 101)
+        self.rejected("clock_rollback", self.read, now=111)
+
+    def test_report_and_independent_artifact_are_distinct(self):
+        self.register()
+        self.event("auth", "coordinator_assignment", now=101)
+        self.event("report", "shared_login_ack", now=102, source=self.key.participant)
+        self.assertEqual(self.read()["state"], "reported")
+        self.assertFalse(self.read()["runtime_identity_attested"])
+        self.rejected("independent_source_required", self.event, "bad-proof", "ci_artifact",
+                      now=103, source=self.key.participant)
+        self.event("artifact", "ci_artifact", now=104, source="independent-checker")
+        out = self.read(now=130)
+        self.assertEqual(out["state"], "observed")
+        self.assertEqual(out["last_evidence_kind"], "ci_artifact")
+        self.assertTrue(out["artifact_observed"])
+        self.assertFalse(out["runtime_identity_attested"])
+        self.assertFalse(out["worker_hung_confirmed"])
+        self.assertIsNone(out["next_wake_at"])
+        self.assertIsNone(self.alert(now=130))
+
+    def test_blocker_and_unknown_have_distinct_recommendations(self):
+        self.register()
+        self.event("denied", "confirmed_local_error", now=101, reason="permission_denied")
+        out = self.read()
+        self.assertEqual(out["state"], "blocked")
+        self.assertEqual(out["reason"], "permission_denied")
+        self.assertEqual(out["recommendation"], "evaluate_authorized_alternative")
+        self.assertFalse(out["retry_allowed"])
+        self.assertIsNotNone(self.alert())
+        other = replace(self.key, operation_id="op-b")
+        self.register(other)
+        self.event("auth-other", "coordinator_assignment", now=101, key=other)
+        self.event("timeout", "ambiguous_outcome", now=102, key=other)
+        self.assertEqual(self.read(key=other)["recommendation"], "reconcile_only")
+        self.rejected("invalid_transition", self.event, "retry", "coordinator_assignment", key=other)
+        self.event("late-report", "self_report", now=112, key=other, source=other.participant)
+        self.assertEqual(self.read(now=113, key=other)["state"], "unknown")
+        self.event("late-proof", "independent_readback", now=114, key=other, source="checker")
+        self.assertEqual(self.read(now=115, key=other)["state"], "observed")
+
+    def test_durable_concurrent_alert_claim_does_not_repeat(self):
+        self.register()
+        def claim(_):
+            return Watchdog(self.path).claim_alert(self.key, journal=self.j, now=120)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(claim, range(16)))
+        tickets = [v for v in outcomes if v is not None]
+        self.assertEqual(len(tickets), 1)
+        self.assertEqual(tickets[0]["reason"], "deadline_missed")
+        w = Watchdog(self.path)
+        self.assertIsNone(w.claim_alert(self.key, journal=self.j, now=130))
+        out = w.project(self.key, journal=self.j, now=130)
+        self.assertEqual(out["state"], "unknown")
+        self.assertIsNone(out["last_evidence_at"])
+        self.assertFalse(out["retry_allowed"])
+        self.assertTrue(out["alert_claimed"])
+        self.assertEqual(out["recommendation"], "reconcile_only")
+
+    def test_fixed_shapes_no_raw_data_or_invalid_mutation(self):
+        self.register()
+        self.rejected("invalid_identifier", self.event, "raw", "transport_receipt",
+                      source="user@example.com")
+        self.rejected("invalid_digest", self.event, "raw", "transport_receipt",
+                      evidence_digest="synthetic raw prompt")
+        self.rejected("invalid_reason", self.event, "raw", "confirmed_local_error",
+                      reason="private operational error text")
+        self.rejected("invalid_evidence_kind", self.event, "raw", "runtime_attested")
+        self.rejected("invalid_time", self.event, "raw", "transport_receipt", now=True)
+        self.rejected("invalid_transition", self.event, "report-first", "self_report",
+                      source=self.key.participant)
+        self.event("safe", "coordinator_assignment")
+        with sqlite3.connect(self.path) as db:
+            dump = "\n".join(db.iterdump())
+        self.assertNotIn("synthetic raw prompt", dump)
+        self.assertNotIn("user@example.com", dump)
+        self.assertNotIn("private operational error text", dump)
+
+
+if __name__ == "__main__":
+    unittest.main()
