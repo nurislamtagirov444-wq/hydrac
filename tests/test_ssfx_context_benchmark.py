@@ -29,7 +29,7 @@ def single_origin(record):
 
 def full_baseline(query, eligible):
     # Caller explicitly supplies current, authorized, dependency-complete originals.
-    return len(canonical({"query": query, "records": [
+    return len(canonical({"recipient": R, "query": query, "records": [
         single_origin(r) for r in eligible]}).encode("utf-8"))
 
 
@@ -57,6 +57,8 @@ class ContextBenchmarkTest(unittest.TestCase):
         def pair(records, query, eligible, mandatory, *, current=None, required=(), limit=20000):
             result = execute(records, query, current=current, required=required, limit=limit)
             packet = json.loads(result["prompt"])
+            self.assertEqual(set(packet), {"recipient", "query", "records"})
+            self.assertEqual(packet["recipient"], R)
             self.assertEqual(packet["query"], query)
             self.assertEqual(result["metric"], "utf8_bytes")
             self.assertIs(result["tokens_measured"], False)
@@ -143,11 +145,14 @@ class ContextBenchmarkTest(unittest.TestCase):
 
         # 4. Inaccessible synthetic record must not leak content, ID or even
         # contribute its length to the measured baseline.
-        goal = rec("goal-4", "Authorized local review.", kind="goal", authority="owner")
+        goal = rec("goal-4", "Authorized local review.", kind="goal", authority="owner",
+                   scope=(R, OTHER))
         hidden = rec("SCOPE_B_PRIVATE_ID", "SYNTHETIC_OTHER_SCOPE_CONTENT", scope=(OTHER,))
         result, _ = pair([goal, hidden], "review", [goal], [goal])
         self.assertNotIn(hidden.record_id, canonical(result))
         self.assertNotIn(hidden.content, canonical(result))
+        self.assertNotIn(OTHER, canonical(result))
+        self.assertNotIn('"scope"', result["prompt"])
         self.assertEqual(result["baseline_bytes"], full_baseline("review", [goal]))
 
         # 5. Explicitly required inaccessible record: generic rejection.
