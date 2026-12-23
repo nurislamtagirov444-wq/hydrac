@@ -19,7 +19,7 @@ REQUEST = {"assignment":{"owner_task":1,"task_id":"Z1-demo","base_sha":BASE,"pat
            "route":{"owner_task":1,"task_id":"Z1-demo","base_sha":BASE,"worker":"D1-01",
             "capability":"read_refs","action":"read","sensitivity":"public","account_alias":"fixture",
             "target_id":"target","paths":["src/a.py"],"model":None,"effort":None,"budget_units":1,
-            "paid_authorized":False,"approved_route_ids":[],"prior_outcome":"none","require_attestation":False}}
+            "paid_authorized":False,"approved_route_ids":["fixture-route"],"prior_outcome":"none","require_attestation":False}}
 
 
 class TeamCliTest(unittest.TestCase):
@@ -77,6 +77,27 @@ class TeamCliTest(unittest.TestCase):
         self.assertEqual(rc,2)
         rc,data=self.invoke("status",request=REQUEST)
         self.assertEqual(rc,2)
+
+    def test_route_cannot_expand_assignment_capability_or_budget(self):
+        for changed in ({"capability":"other_capability"},{"budget_units":2},{"budget_units":True}):
+            with self.subTest(changed=changed):
+                req={**REQUEST,"route":{**REQUEST["route"],**changed}}
+                rc,data=self.invoke("plan",request=req)
+                self.assertEqual((rc,data["status"]),(2,"invalid"))
+
+    def test_route_worker_must_match_selected_worker(self):
+        row={"role":"worker","principal":"worker-1","local_confirmed":True,
+             "acknowledged":True,"available":True,"capabilities":["read_refs"],"budget_remaining":1}
+        manifest={**MANIFEST,"authority":{"D1-01":row,
+                   "D1-02":{**row,"role":"reviewer","principal":"reviewer-1"}}}
+        req={**REQUEST,"route":{**REQUEST["route"],"worker":"D1-03"}}
+        rc,data=self.invoke("plan",manifest=manifest,request=req)
+        self.assertEqual((rc,data["status"]),(2,"invalid"))
+        # Same exact worker is eligible; absence of verified routes blocks, not sends.
+        rc,data=self.invoke("plan",manifest=manifest,request=REQUEST)
+        self.assertEqual(rc,3)
+        self.assertEqual(data["assignment"]["worker"],"D1-01")
+        self.assertEqual(data["route"]["status"],"blocked")
 
     def test_invalid_journal_rejected(self):
         rc,data=self.invoke("status",journal={"schema":1,"tasks":[{"number":2}]})
