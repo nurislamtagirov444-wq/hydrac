@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "policy": "Permanent logical slot IDs, not authentication or live worker attestations. No claim that a planned slot is running.",
+  "teams": [
+    {
+      "coordinator": "D1",
+      "alias": "A",
+      "label": "Multibrain",
+      "slots": [
+        {
+          "id": "D1-01",
+          "status": "assigned-local-slot",
+          "role": "relay"
+        },
+        {
+          "id": "D1-02",
+          "status": "assigned-local-slot",
+          "role": "task-compiler"
+        },
+        {
+          "id": "D1-03",
+          "status": "assigned-local-slot",
+          "role": "dashboard"
+        },
+        {
+          "id": "D1-04",
+          "status": "assigned-local-slot",
+          "role": "build-ci"
+        },
+        {
+          "id": "D1-05",
+          "status": "assigned-local-slot",
+          "role": "independent-qa"
+        },
+        {
+          "id": "D1-06",
+          "status": "assigned-local-slot",
+          "role": "connection"
+        },
+        {
+          "id": "D1-07",
+          "status": "reserved",
+          "role": "reserve"
+        }
+      ]
+    },
+    {
+      "coordinator": "D2",
+      "alias": "B",
+      "label": "Business Dot",
+      "slots": [
+        {
+          "id": "D2-01",
+          "status": "not-confirmed"
+        },
+        {
+          "id": "D2-02",
+          "status": "not-confirmed"
+        },
+        {
+          "id": "D2-03",
+          "status": "not-confirmed"
+        },
+        {
+          "id": "D2-04",
+          "status": "not-confirmed"
+        },
+        {
+          "id": "D2-05",
+          "status": "not-confirmed"
+        }
+      ]
+    },
+    {
+      "coordinator": "D3",
+      "alias": "C",
+      "label": "Third Dot",
+      "slots": [
+        {
+          "id": "D3-01",
+          "status": "not-confirmed"
+        },
+        {
+          "id": "D3-02",
+          "status": "not-confirmed"
+        },
+        {
+          "id": "D3-03",
+          "status": "not-confirmed"
+        },
+        {
+          "id": "D3-04",
+          "status": "not-confirmed"
+        },
+        {
+          "id": "D3-05",
+          "status": "not-confirmed"
+        }
+      ]
+    }
+  ]
+}
