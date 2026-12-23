@@ -35,6 +35,8 @@ def wire(value):
 
 class DockerMcpDoctorTests(unittest.TestCase):
     def assert_gated(self, report):
+        self.assertEqual(report["status_scope"], "local_prerequisites_only")
+        self.assertIs(report["compatibility_verified"], False)
         self.assertEqual(report["gateway_status"], "blocked")
         self.assertIn("upstream_archived_no_supported_release_verified",
                       report["gateway_reasons"])
@@ -56,13 +58,16 @@ class DockerMcpDoctorTests(unittest.TestCase):
         for marker in ("SYNTHETIC_UNEXPECTED_VALUE_726", "SYNTHETIC_PRIVATE_DETAIL"):
             self.assertNotIn(marker, errors.getvalue())
             self.assertNotIn(marker, output.getvalue())
-        return code, json.loads(output.getvalue())
+        report = json.loads(output.getvalue())
+        self.assert_gated(report)
+        return code, report
 
     def test_linux_engine_all_local_prerequisites_are_only_reported(self):
         submitted = fixture()
         frozen = wire(submitted)
         report = doctor.assess(submitted)
-        self.verify(report, "supported", "local_linux_prerequisites_reported")
+        self.verify(report, "reported_complete",
+                    "local_linux_prerequisites_reported")
         self.assertEqual(report, doctor.parse_snapshot(frozen))
         self.assertEqual(wire(submitted), frozen, "assessment mutated caller evidence")
 
@@ -74,7 +79,7 @@ class DockerMcpDoctorTests(unittest.TestCase):
         self.verify(doctor.assess(sample), "blocked",
                     "windows_server_desktop_unsupported", "cli_missing")
 
-    def test_other_hosts_never_report_linux_lane_supported(self):
+    def test_other_hosts_never_report_linux_lane_complete(self):
         for host in ("windows_client", "macos", "unknown"):
             with self.subTest(host=host):
                 self.verify(doctor.assess(fixture(host_os=host)), "unknown",
@@ -131,7 +136,7 @@ class DockerMcpDoctorTests(unittest.TestCase):
         # An absent independent maintenance attestation must never become permission.
         for version in ("v0.12.2", "999.0.0"):
             with self.subTest(version=version):
-                self.verify(doctor.assess(fixture(plugin_version=version)), "supported",
+                self.verify(doctor.assess(fixture(plugin_version=version)), "reported_complete",
                             "local_linux_prerequisites_reported")
         # No caller-supplied "maintained" override is supported by this closed schema.
         self.verify(doctor.assess(fixture(maintained=True)), "unknown", "invalid_snapshot")
@@ -156,7 +161,8 @@ class DockerMcpDoctorTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.verify(doctor.parse_snapshot(raw), "unknown", "invalid_snapshot")
         at_limit = good.ljust(4096, b" ")
-        self.verify(doctor.parse_snapshot(at_limit), "supported", "local_linux_prerequisites_reported")
+        self.verify(doctor.parse_snapshot(at_limit), "reported_complete",
+                    "local_linux_prerequisites_reported")
         self.verify(doctor.parse_snapshot(at_limit + b" "), "unknown", "snapshot_too_large")
 
     def test_cli_exit_codes_prevent_dispatch(self):
@@ -173,6 +179,35 @@ class DockerMcpDoctorTests(unittest.TestCase):
                 code, report = self.cli(raw, args)
                 self.assertEqual(code, 2)
                 self.verify(report, "unknown", reason)
+
+    def test_cli_requires_finite_stdin_and_requests_only_bounded_bytes(self):
+        class FiniteInput(io.BytesIO):
+            def read(self, n=-1):
+                # Byte limit, not a deadline: an external producer/supervisor
+                # must supply finite input and enforce any required deadline.
+                self.requested = n
+                if n != 4097:
+                    raise AssertionError("unbounded input request")
+                return super().read(n)
+        buffer = FiniteInput(wire(fixture()))
+        stdin = type("Stdin", (), {"buffer": buffer, "isatty": lambda self: False})()
+        code, report = self.cli(stdin=stdin)
+        self.assertEqual(buffer.requested, 4097)
+        self.assertEqual(code, 1)
+        self.verify(report, "reported_complete", "local_linux_prerequisites_reported")
+
+    def test_cli_interactive_stdin_is_refused_without_reading(self):
+        class TtyInput:
+            def isatty(self):
+                return True
+
+            @property
+            def buffer(self):
+                raise AssertionError("interactive stdin was accessed")
+
+        code, report = self.cli(stdin=TtyInput())
+        self.assertEqual(code, 2)
+        self.verify(report, "unknown", "input_unavailable")
 
     def test_cli_unavailable_stdin(self):
         class Broken(io.BytesIO):
