@@ -123,10 +123,34 @@ class Z14TeamStress(unittest.TestCase):
                 path=f["path"]
                 conflict=[path,path.rsplit("/",1)[0],path.upper(),path.rsplit("/",1)[0].upper()][i%4]
                 f["args"]["active_assignments"]=[{"task_id":"Z14-other","worker":"D2-01",
-                                                "reviewer":"D2-05","paths":[conflict]}]
+                                                "reviewer":"D2-05","worker_principal":"other-worker",
+                                                "reviewer_principal":"other-reviewer","paths":[conflict]}]
                 result=selected(f);self.no_dispatch(result)
                 self.assertEqual(result["status"],"blocked")
                 self.assertEqual(result["reason"],"path_conflict")
+                # Conflicting existing reservations cannot be silently accepted, even when
+                # neither path belongs to the new request.
+                first={"task_id":"Z14-active-a","worker":"D2-01","reviewer":"D2-05",
+                       "worker_principal":"a-worker","reviewer_principal":"a-reviewer",
+                       "paths":["ssfx/occupied"]}
+                second={"task_id":"Z14-active-b","worker":"D3-01","reviewer":"D3-05",
+                        "worker_principal":"b-worker","reviewer_principal":"b-reviewer",
+                        "paths":["SSFX/OCCUPIED/child.py"]}
+                f["args"]["active_assignments"]=[first,second]
+                with self.assertRaises(PolicyError) as cx:selected(f)
+                self.assertEqual(cx.exception.code,"conflicting_active_paths")
+                second["paths"]=["ssfx/nonoverlap.py"]
+                second["worker_principal"]=first["worker_principal"]
+                with self.assertRaises(PolicyError) as cx:selected(f)
+                self.assertEqual(cx.exception.code,"conflicting_active_capacity")
+                fresh=fixture("overlap",i)
+                fresh["args"]["approved_paths"]=["SSFX"]
+                with self.assertRaises(PolicyError) as cx:selected(fresh)
+                self.assertEqual(cx.exception.code,"scope_not_approved")
+                plan=self.plan(fixture("overlap",i));req,c=route_fixture(fresh,plan)
+                upper=deepcopy(req);upper["paths"]=[fresh["path"].upper()]
+                self.assertEqual(self.route(upper,[c("route-a",paths=upper["paths"])],plan)["reason"],"assignment_mismatch")
+                self.assertEqual(self.route(req,[c("route-a",paths=[fresh["path"].upper()])],plan)["reason"],"no_verified_route")
                 self.complete("overlap")
 
     def test_stale_capability(self):
@@ -236,6 +260,16 @@ class Z14TeamStress(unittest.TestCase):
                 self.assertEqual(projection["assignment"],plan)
                 self.assertEqual(projection["route"],result)
                 self.assertEqual(projection["evidence_basis"],"supplied_local_snapshot_not_authenticated")
+                # Allocation can hold 17/32 disjoint paths. A route request remains narrow.
+                wide=fixture("determinism",i)
+                size=17 if i%2==0 else 32
+                wide["request"]["paths"]=[wide["path"]]+[f"ssfx/wide-{j}.py" for j in range(size-1)]
+                wide_plan=self.plan(wide)
+                self.assertEqual(len(wide_plan["paths"]),size)
+                narrow,maker=route_fixture(wide,wide_plan)
+                self.assertEqual(self.route(narrow,[maker("route-a")],wide_plan)["status"],"planned")
+                narrow["paths"]=wide["request"]["paths"][:17]
+                with self.assertRaises(RouterError):self.route(narrow,[maker("route-a")],wide_plan)
                 self.complete("determinism")
 
     def test_independent_reviewer(self):
@@ -246,6 +280,17 @@ class Z14TeamStress(unittest.TestCase):
                 result=selected(f);self.no_dispatch(result)
                 self.assertEqual(result["status"],"blocked")
                 self.assertEqual(result["reason"],"no_independent_reviewer")
+                # An original busy principal remains unavailable under a different
+                # slot even after the host rotates or removes the old authority row.
+                fresh=fixture("review",i)
+                if i%2:
+                    fresh["args"]["authority"]["D2-01"]=fresh["slot"]("worker","rotated-worker")
+                fresh["args"]["active_assignments"]=[{"task_id":"Z14-busy","worker":"D2-01",
+                    "reviewer":"D2-05","worker_principal":"worker-fixture",
+                    "reviewer_principal":"other-reviewer","paths":["ssfx/unrelated.py"]}]
+                result=selected(fresh);self.no_dispatch(result)
+                self.assertEqual(result["status"],"blocked")
+                self.assertEqual(result["reason"],"no_eligible_worker")
                 self.complete("review")
 
     def test_exact_budget(self):
