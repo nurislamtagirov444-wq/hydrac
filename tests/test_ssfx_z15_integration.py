@@ -18,6 +18,7 @@ import test_ssfx_z15_continuity as d2
 import test_ssfx_z15_channel as d3
 from ssfx.continuity_channel import ChannelReceiver, ChannelError, make_envelope, canonical_envelope, sign, make_server, send_once
 from ssfx.continuity_audit import project_audit
+from ssfx.continuity_handoff import recommend_handoff
 
 
 SEED=1501
@@ -275,6 +276,19 @@ class ContinuityIntegration(unittest.TestCase):
                 with self.assertRaises(ChannelError):
                     self.receive(rec,keys,self.envelope(j,"ack"))
                 self.assertIsNone(store.delivery_state(j[0]["operation_id"]))
+                def audit_recovery(state):
+                    journal={"schema":1,"tasks":[{"number":1,"title":"Synthetic legacy recovery",
+                        "reported":False,"implementation":"in_progress","acceptance":"pending",
+                        "evidence":[f"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/{200+i}"],
+                        "remaining":"Local fixture only."}]}
+                    row={"task":1,"operation_id":j[0]["operation_id"],"revision":d2.BASE,
+                         "checked_at":"2026-12-23T12:00:00Z","relay_state":state,"watchdog_state":None}
+                    result=project_audit(journal,revision=d2.BASE,observed_at="2026-12-23T12:00:01Z",
+                                         recoveries=[row],max_age_s=60)
+                    self.assertEqual(result["recoveries"][0]["recommendation"],"hold_unknown")
+                    self.assertIs(result["retry_allowed"],False)
+                    self.assertIs(result["dispatch"],False)
+                audit_recovery(store.delivery_state(j[0]["operation_id"]))
                 # Metadata-only legacy claim cannot later be upgraded into a fresh
                 # supposedly never-sent continuity attempt.
                 self.assertEqual(self.receive(rec,keys,self.envelope(j))["status"],"recorded")
@@ -282,6 +296,49 @@ class ContinuityIntegration(unittest.TestCase):
                 self.blocked("continuity_legacy_claim_unknown",self.reserve,store,j)
                 self.assertIsNone(self.state(store,j))
                 self.assertEqual(store.delivery_state(j[0]["operation_id"]),"claimed")
+                self.assertTrue(self.receipt(store,j,"delivered"))
+                self.assertEqual(store.delivery_state(j[0]["operation_id"]),"delivered")
+                audit_recovery(store.delivery_state(j[0]["operation_id"]))
+                # A legacy-only claim is not positive proof that the original work
+                # was never attempted. Recommend only a distinct, disjoint candidate
+                # while carrying the original unresolved principal/path hold.
+                prior=validate_intent(j[0],d2.JOURNAL)
+                candidate=self.job(2,i,"handoff")
+                raw,opts=candidate
+                request={"owner_task":1,"task_id":raw["task_id"],"base_sha":d2.BASE,
+                         "paths":opts["plan"]["paths"],"dependencies":[],"budget":opts["plan"]["budget"],
+                         "required_capabilities":opts["plan"]["required_capabilities"]}
+                def capacity(role,principal):
+                    return {"role":role,"principal":principal,"local_confirmed":True,"acknowledged":True,
+                            "available":True,"capabilities":["read_refs"],"budget_remaining":20}
+                auth={opts["plan"]["worker"]:capacity("worker",opts["worker_principal"]),
+                      opts["plan"]["reviewer"]:capacity("reviewer",opts["reviewer_principal"])}
+                proof={"kind":"untouched_independent","task_id":raw["task_id"],"base_sha":d2.BASE,
+                       "authority_revision":opts["authority_revision"],"observed_at":90,"expires_at":110,
+                       "evidence_ref":"synthetic-independent-proof","prior_intent_digest":prior.sha256,
+                       "prior_paths":j[1]["plan"]["paths"],"prior_principal":j[1]["worker_principal"],
+                       "new_operation_id":raw["operation_id"],"new_nonce_sha256":raw["nonce_sha256"],
+                       "independent_confirmed":True,"lineage_authorized":True}
+                active=[{"task_id":prior.task_id,"worker":prior.recipient,"reviewer":j[1]["plan"]["reviewer"],
+                         "worker_principal":j[1]["worker_principal"],"reviewer_principal":j[1]["reviewer_principal"],
+                         "paths":j[1]["plan"]["paths"]}]
+                args=dict(authority=auth,active_assignments=active,completed_dependencies=[],expected_base=d2.BASE,
+                          approved_paths=request["paths"],authority_revision=opts["authority_revision"],now=100,
+                          prior_intent=prior,prior_projection=self.state(store,j),
+                          candidate_projection=self.state(store,candidate),proof=proof)
+                missing=recommend_handoff(request,d2.JOURNAL,**{**args,"proof":None})
+                self.assertEqual(missing["reason"],"positive_proof_required")
+                dropped=recommend_handoff(request,d2.JOURNAL,**{**args,"active_assignments":[]})
+                self.assertEqual(dropped["reason"],"prior_hold_not_accounted")
+                reused=recommend_handoff(request,d2.JOURNAL,**{**args,"proof":{**proof,"new_operation_id":prior.operation_id}})
+                self.assertEqual(reused["reason"],"lineage_mismatch")
+                out=recommend_handoff(request,d2.JOURNAL,**args)
+                self.assertEqual(out["reason"],"distinct_untouched_plan")
+                self.assertEqual(out["plan"]["worker"],opts["plan"]["worker"])
+                for result in (missing,dropped,reused,out):
+                    for key in ("dispatch","authority_granted","retry_allowed"):self.assertIs(result[key],False)
+                self.assertEqual(store.delivery_state(prior.operation_id),"delivered")
+                self.assertIsNone(self.state(store,candidate))
                 self.assertEqual(store.snapshot()["runtime_verified_tasks"],0)
                 self.complete("handoff")
 
