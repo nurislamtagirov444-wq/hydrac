@@ -5,262 +5,788 @@
     {
       "number": 1,
       "short_title": "Android-прототип",
-      "summary": "Журнал фиксирует передачу приложения для управления аккаунтами. Приёмки на устройстве нет.",
+      "summary": "APK собран, подписан и опубликован в CI. Запуск Android UI smoke завершился ошибкой, шаги снимков пропущены. Приёмки на устройстве нет.",
       "evidence": [
-        {"label":"Историческая ветка Android-прототипа","url":"https://github.com/nurislamtagirov444-wq/hydrac/tree/fx-android","kind":"source","availability":"reported"}
+        {
+          "label": "Историческая ветка Android-прототипа",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/tree/fx-android",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск Android: failure",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51258016400",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание apk: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51258016400/job/158333064085",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание Android 15 offline UI smoke: failure; снимки пропущены",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51258016400/job/158333270943",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Архив APK, только метаданные публикации",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51258016400/artifacts/17629958925",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Ветка изменяема. Для этой задачи не подтверждены хеш переданного APK, снимок с устройства, активный аккаунт или фактически применённые модель и режим."
+      "limitations": [
+        "Ветка изменяема. Для этой задачи не подтверждены хеш переданного APK, снимок с устройства, активный аккаунт или фактически применённые модель и режим.",
+        "Код выхода 124 и тайм-аут указаны в отзыве D1; проверены метаданные failure и skipped, не журнал процесса. Публикация APK не означает установку, запуск на устройстве или проверку хеша его содержимого."
+      ]
     },
     {
       "number": 2,
       "short_title": "Обзор возможностей инструментов",
       "summary": "Подготовлен справочный отчёт для выбора инструментов; он не выдаёт разрешений на их использование.",
       "evidence": [
-        {"label":"Историческая версия отчёта об инструментах","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-v3/coordination/tools-audit.md","kind":"source","availability":"reported"}
+        {
+          "label": "Историческая версия отчёта об инструментах",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-v3/coordination/tools-audit.md",
+          "kind": "source",
+          "availability": "reported"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Доставлен отчёт, а не работающая интеграция. Запись в каталоге не подтверждает права на конкретную операцию."
+      "limitations": [
+        "Доставлен отчёт, а не работающая интеграция. Запись в каталоге не подтверждает права на конкретную операцию."
+      ]
     },
     {
       "number": 3,
       "short_title": "Связь между командами",
       "summary": "Описан обмен заданиями и ответами через почтовые каналы проекта. Исторический CI завершился успешно; позднейшие отдельные квитанции приведены в Z14.",
       "evidence": [
-        {"label":"Историческая версия протокола координации","url":"https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-v3/coordination","kind":"source","availability":"reported"},
-        {"label":"Запуск CI для координации","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51265399811","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51265399811/job/158357179158","kind":"ci","availability":"verified_metadata"}
+        {
+          "label": "Историческая версия протокола координации",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-v3/coordination",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск CI для координации",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51265399811",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51265399811/job/158357179158",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Проверка протокола не доказывает доставку каждой команде. В проверенной выдаче артефактов этого запуска нет визуального результата."
+      "limitations": [
+        "Проверка протокола не доказывает доставку каждой команде. В проверенной выдаче артефактов этого запуска нет визуального результата."
+      ]
     },
     {
       "number": 4,
       "short_title": "Пакетная очередь Linux",
       "summary": "Локальный прототип обработал синтетическую очередь; журнал указывает 300 заданий. Сохранились метаданные пакета приложения и двух изображений этого запуска.",
       "evidence": [
-        {"label":"Историческая ветка пакетного прототипа","url":"https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-z4","kind":"source","availability":"reported"},
-        {"label":"Запуск пакетной проверки","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify-batch: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409/job/158363215861","kind":"ci","availability":"verified_metadata"},
-        {"label":"Артефакт ssfx-batch.pyz","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409/artifacts/17634771919","kind":"artifact","availability":"verified_metadata"}
+        {
+          "label": "Историческая ветка пакетного прототипа",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-z4",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск пакетной проверки",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify-batch: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409/job/158363215861",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Артефакт ssfx-batch.pyz",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409/artifacts/17634771919",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "artifact_link",
       "visual": [
-        {"label":"Панель пакетной очереди: ssfx-batch-dashboard.png","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409/artifacts/17635505141","kind":"artifact","availability":"verified_metadata"},
-        {"label":"Снимок сценария на 300 заданий: ssfx-batch-300.png","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409/artifacts/17634402667","kind":"artifact","availability":"verified_metadata"}
+        {
+          "label": "Панель пакетной очереди: ssfx-batch-dashboard.png",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409/artifacts/17635505141",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Снимок сценария на 300 заданий: ssfx-batch-300.png",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409/artifacts/17634402667",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
-      "limitations": "Это проверка на фикстурах, не 300 вызовов провайдера. Проверены метаданные артефактов, а не пиксели; срок хранения ограничен."
+      "limitations": [
+        "Это проверка на фикстурах, не 300 вызовов провайдера. Проверены метаданные артефактов, а не пиксели; срок хранения ограничен."
+      ]
     },
     {
       "number": 5,
       "short_title": "Командный штаб и реестр ролей",
       "summary": "Созданы веб-представление штаба, протокол задания и плановые слоты. Для этой версии доступны метаданные HTML и снимка штаба.",
       "evidence": [
-        {"label":"Историческая ветка штаба","url":"https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-z5","kind":"source","availability":"reported"},
-        {"label":"Запуск CI штаба","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify-command-hub: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153/job/158367379038","kind":"ci","availability":"verified_metadata"},
-        {"label":"Артефакт ssfx-command-hub.html","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153/artifacts/17635438043","kind":"artifact","availability":"verified_metadata"}
+        {
+          "label": "Историческая ветка штаба",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-z5",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск CI штаба",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify-command-hub: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153/job/158367379038",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Артефакт ssfx-command-hub.html",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153/artifacts/17635438043",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "artifact_link",
       "visual": [
-        {"label":"Снимок штаба Z5: ssfx-command-hub.png","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153/artifacts/17634693673","kind":"artifact","availability":"verified_metadata"}
+        {
+          "label": "Снимок штаба Z5: ssfx-command-hub.png",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153/artifacts/17634693673",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
-      "limitations": "Наличие слота на панели не доказывает регистрацию, полномочия или доступность исполнителя. PNG не открывался при подготовке индекса."
+      "limitations": [
+        "Наличие слота на панели не доказывает регистрацию, полномочия или доступность исполнителя. PNG не открывался при подготовке индекса."
+      ]
     },
     {
       "number": 6,
       "short_title": "Сведение компонентов в одну сборку",
       "summary": "Сопоставлены модули, тесты и интерфейс штаба. Доставлен отчёт о согласованности, а не отдельная система управления.",
       "evidence": [
-        {"label":"Задача аудита и консолидации","url":"https://github.com/nurislamtagirov444-wq/hydrac/issues/7","kind":"other","availability":"reported"},
-        {"label":"Запуск CI аудита","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51349030071","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание audit: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51349030071/job/158639534166","kind":"ci","availability":"verified_metadata"}
+        {
+          "label": "Задача аудита и консолидации",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/issues/7",
+          "kind": "other",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск CI аудита",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51349030071",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание audit: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51349030071/job/158639534166",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "artifact_link",
       "visual": [
-        {"label":"Снимок штаба после консолидации: ssfx-command-hub-z6.png","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51349030071/artifacts/17669536679","kind":"artifact","availability":"verified_metadata"}
+        {
+          "label": "Снимок штаба после консолидации: ssfx-command-hub-z6.png",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51349030071/artifacts/17669536679",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
-      "limitations": "Успешная сборка не закрывает проверку реальных провайдеров и Android. Снимок показывает историческую версию регрессии штаба, не новый интерфейс или текущее состояние."
+      "limitations": [
+        "Успешная сборка не закрывает проверку реальных провайдеров и Android. Снимок показывает историческую версию регрессии штаба, не новый интерфейс или текущее состояние."
+      ]
     },
     {
       "number": 7,
       "short_title": "Маршрутизация Google и Gemini",
       "summary": "Разработаны адаптер на фикстурах, промежуточная очередь и учёт наблюдений интерфейса. Проверены метаданные четырёх последовательных запусков CI.",
       "evidence": [
-        {"label":"Задача интеграции","url":"https://github.com/nurislamtagirov444-wq/hydrac/issues/8","kind":"other","availability":"reported"},
-        {"label":"Первый запуск Z7","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51360246569","kind":"ci","availability":"verified_metadata"},
-        {"label":"Проверка первого запуска: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51360246569/job/158678321658","kind":"ci","availability":"verified_metadata"},
-        {"label":"Отчёт D2 о поставке адаптера","url":"https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-7997089736","kind":"receipt","availability":"reported"},
-        {"label":"Второй запуск Z7","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51361825039","kind":"ci","availability":"verified_metadata"},
-        {"label":"Проверка второго запуска: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51361825039/job/158683818002","kind":"ci","availability":"verified_metadata"},
-        {"label":"Третий запуск Z7","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51364241679","kind":"ci","availability":"verified_metadata"},
-        {"label":"Проверка третьего запуска: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51364241679/job/158692197301","kind":"ci","availability":"verified_metadata"},
-        {"label":"Сравнение вариантов интеграции","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/research/z7-github-comparison.md","kind":"source","availability":"reported"},
-        {"label":"Четвёртый запуск Z7","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51391501121","kind":"ci","availability":"verified_metadata"},
-        {"label":"Проверка четвёртого запуска: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51391501121/job/158787044730","kind":"ci","availability":"verified_metadata"},
-        {"label":"Архив маршрутизации версии 0.1.0; не изображение","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51391501121/artifacts/17686153512","kind":"artifact","availability":"verified_metadata"}
+        {
+          "label": "Задача интеграции",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/issues/8",
+          "kind": "other",
+          "availability": "reported"
+        },
+        {
+          "label": "Первый запуск Z7",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51360246569",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Проверка первого запуска: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51360246569/job/158678321658",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Отчёт D2 о поставке адаптера",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-7997089736",
+          "kind": "receipt",
+          "availability": "reported"
+        },
+        {
+          "label": "Второй запуск Z7",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51361825039",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Проверка второго запуска: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51361825039/job/158683818002",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Третий запуск Z7",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51364241679",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Проверка третьего запуска: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51364241679/job/158692197301",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Сравнение вариантов интеграции",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/research/z7-github-comparison.md",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Четвёртый запуск Z7",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51391501121",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Проверка четвёртого запуска: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51391501121/job/158787044730",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Архив маршрутизации версии 0.1.0; не изображение",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51391501121/artifacts/17686153512",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Результаты офлайн-проверок не подтверждают внешнюю отправку, права отдельных аккаунтов, стоимость, обслужившую модель или применённый режим рассуждения."
+      "limitations": [
+        "Результаты офлайн-проверок не подтверждают внешнюю отправку, права отдельных аккаунтов, стоимость, обслужившую модель или применённый режим рассуждения."
+      ]
     },
     {
       "number": 8,
       "short_title": "Общие инструкции и коннекторы",
       "summary": "Описаны маршрутизация инструментов, регистрация и сценарии приёмки. В репозитории есть ссылка на исходники конкретной версии плагина.",
       "evidence": [
-        {"label":"Историческая ссылка журнала","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json","kind":"source","availability":"reported"},
-        {"label":"Исходники ssfx-workflow на закреплённой ревизии","url":"https://github.com/nurislamtagirov444-wq/hydrac/tree/beb18d1a372ed1ca319c7e2c2eb55e50ec4117fd/plugins/ssfx-workflow","kind":"source","availability":"reported"}
+        {
+          "label": "Историческая ссылка журнала",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Исходники ssfx-workflow на закреплённой ревизии",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/tree/beb18d1a372ed1ca319c7e2c2eb55e50ec4117fd/plugins/ssfx-workflow",
+          "kind": "source",
+          "availability": "reported"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Наличие инструкций не доказывает установку, выдачу разрешений или успешную работу на каждой стороне."
+      "limitations": [
+        "Наличие инструкций не доказывает установку, выдачу разрешений или успешную работу на каждой стороне."
+      ]
     },
     {
       "number": 9,
       "short_title": "Наблюдение за заданиями",
       "summary": "Watchdog сопоставляет события со сроками, подавляет дубли и отделяет наблюдение от разрешения на действие.",
       "evidence": [
-        {"label":"Историческая ссылка журнала","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json","kind":"source","availability":"reported"},
-        {"label":"Проверки наблюдателя","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51397211828","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51397211828/job/158806842899","kind":"ci","availability":"verified_metadata"}
+        {
+          "label": "Историческая ссылка журнала",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Проверки наблюдателя",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51397211828",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51397211828/job/158806842899",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Истечение срока не доказывает зависание исполнителя; регистрация оповещения не подтверждает его внешнюю доставку."
+      "limitations": [
+        "Истечение срока не доказывает зависание исполнителя; регистрация оповещения не подтверждает его внешнюю доставку."
+      ]
     },
     {
       "number": 10,
       "short_title": "Измерение размера контекста",
       "summary": "На шести парах синтетических примеров отчёт фиксирует уменьшение размера UTF-8 с 5288 до 3820 байт при сохранении проверяемых полей.",
       "evidence": [
-        {"label":"Историческая ссылка журнала","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json","kind":"source","availability":"reported"},
-        {"label":"Проверки бюджета контекста","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51400565496","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51400565496/job/158818521172","kind":"ci","availability":"verified_metadata"},
-        {"label":"Отчёт об условиях измерения","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/7839613ccbdd5c116f59771fbfa75c0aa89222e6/research/Z10_CONTEXT.md","kind":"source","availability":"reported"}
+        {
+          "label": "Историческая ссылка журнала",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Проверки бюджета контекста",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51400565496",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51400565496/job/158818521172",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Отчёт об условиях измерения",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/7839613ccbdd5c116f59771fbfa75c0aa89222e6/research/Z10_CONTEXT.md",
+          "kind": "source",
+          "availability": "reported"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Байты не равны токенам. Фактические токены, стоимость запросов и изменение качества ответов провайдера здесь не измерялись."
+      "limitations": [
+        "Байты не равны токенам. Фактические токены, стоимость запросов и изменение качества ответов провайдера здесь не измерялись."
+      ]
     },
     {
       "number": 11,
       "short_title": "Защитные проверки",
       "summary": "Проверены отказы и допустимые сочетания входов на синтетических данных. Журнал сообщает о 262 именованных проверках и 264 синтетических подслучаях.",
       "evidence": [
-        {"label":"Журнал на ревизии этапа","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/909484be6f361fc1cc5f10a67c91ee0f519712bc/coordination/task-journal.json","kind":"source","availability":"reported"},
-        {"label":"Запуск защитных проверок","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51405284441","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51405284441/job/158834976744","kind":"ci","availability":"verified_metadata"},
-        {"label":"Разбор исправлений","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/research/Z11_AUDIT.md","kind":"source","availability":"reported"}
+        {
+          "label": "Журнал на ревизии этапа",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/909484be6f361fc1cc5f10a67c91ee0f519712bc/coordination/task-journal.json",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск защитных проверок",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51405284441",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51405284441/job/158834976744",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Разбор исправлений",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/research/Z11_AUDIT.md",
+          "kind": "source",
+          "availability": "reported"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Это не испытание на чужих системах и не исчерпывающая проверка безопасности работающего хоста."
+      "limitations": [
+        "Это не испытание на чужих системах и не исчерпывающая проверка безопасности работающего хоста."
+      ]
     },
     {
       "number": 12,
       "short_title": "Веб-штаб и локальный интерфейс",
       "summary": "Реализованы PWA, локальные черновики и интерфейс командной строки. Метаданные подтверждают публикацию набора браузерной проверки; журнал сообщает о снимках и проверке офлайн-перезагрузки.",
       "evidence": [
-        {"label":"Ревизия реализации штаба","url":"https://github.com/nurislamtagirov444-wq/hydrac/commit/cb0373ddcea8064fc905c9d89552798e7f40d1df","kind":"source","availability":"reported"},
-        {"label":"Запуск проверки штаба","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51409336270","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51409336270/job/158849062373","kind":"ci","availability":"verified_metadata"},
-        {"label":"Описание архитектуры","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/cb0373ddcea8064fc905c9d89552798e7f40d1df/hq/ARCHITECTURE.md","kind":"source","availability":"reported"}
+        {
+          "label": "Ревизия реализации штаба",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/commit/cb0373ddcea8064fc905c9d89552798e7f40d1df",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск проверки штаба",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51409336270",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51409336270/job/158849062373",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Описание архитектуры",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/cb0373ddcea8064fc905c9d89552798e7f40d1df/hq/ARCHITECTURE.md",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Повторная проверка упрощённого штаба v2",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51411448566",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify v2: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51411448566/job/158856385146",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "artifact_link",
       "visual": [
-        {"label":"Набор z12-hq-browser-and-pwa; снимки указаны в журнале","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51409336270/artifacts/17695346384","kind":"artifact","availability":"verified_metadata"}
+        {
+          "label": "Набор z12-hq-browser-and-pwa; снимки указаны в журнале",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51409336270/artifacts/17695346384",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Пакет браузерной проверки штаба v2; три PNG по отчёту D1",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51411448566/artifacts/17696751198",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
-      "limitations": "Набор не распаковывался. PWA не является нативным APK; промышленный рендеринг, живые исполнители и внешняя отправка не подтверждены. Артефакт может стать недоступным после срока хранения."
+      "limitations": [
+        "Набор не распаковывался. PWA не является нативным APK; промышленный рендеринг, живые исполнители и внешняя отправка не подтверждены. Артефакт может стать недоступным после срока хранения.",
+        "Второй пакет связан с ревизией упрощённого штаба v2, не с промышленным скриншотом. Метаданные проверены; архив и три PNG не открывались."
+      ]
     },
     {
       "number": 13,
       "short_title": "Привязка контекста и доставки",
       "summary": "Задание, маршрут и квитанция сопоставляются с одной операцией. Неопределённый результат удерживается для сверки без повторной отправки.",
       "evidence": [
-        {"label":"Ревизия контракта доставки","url":"https://github.com/nurislamtagirov444-wq/hydrac/commit/eb146a9090cb09c55d536d220a9033200a5da66f","kind":"source","availability":"reported"},
-        {"label":"Запуск проверок доставки","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51414073639","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51414073639/job/158865471434","kind":"ci","availability":"verified_metadata"},
-        {"label":"Разбор стыков протоколов","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/eb146a9090cb09c55d536d220a9033200a5da66f/research/Z13_KR.md","kind":"source","availability":"reported"},
-        {"label":"Общая регрессия штаба Z12, не отдельная визуализация Z13","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51414073639/artifacts/17697400980","kind":"artifact","availability":"verified_metadata"}
+        {
+          "label": "Ревизия контракта доставки",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/commit/eb146a9090cb09c55d536d220a9033200a5da66f",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск проверок доставки",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51414073639",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51414073639/job/158865471434",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Разбор стыков протоколов",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/eb146a9090cb09c55d536d220a9033200a5da66f/research/Z13_KR.md",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Общая регрессия штаба Z12, не отдельная визуализация Z13",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51414073639/artifacts/17697400980",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Сокращение размера синтетического пакета не доказывает меньшую сетевую задержку, экономию токенов или доставку на все аккаунты."
+      "limitations": [
+        "Сокращение размера синтетического пакета не доказывает меньшую сетевую задержку, экономию токенов или доставку на все аккаунты."
+      ]
     },
     {
       "number": 14,
       "short_title": "Роли, допуски и маршрутизация",
       "summary": "D1 координирует задания. D2, D3 и D4 вернули ответы через закреплённые каналы; в отчётах каждого из трёх указано по шесть ответов внутренних работников. Планировщик разделяет роль, область работы и полномочия.",
       "evidence": [
-        {"label":"Ревизия правил команды","url":"https://github.com/nurislamtagirov444-wq/hydrac/commit/01716e86088b419f23fcc2f4d62cc20e38d3b913","kind":"source","availability":"reported"},
-        {"label":"Запуск CI из журнала Z14","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51416844871","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify из журнала: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51416844871/job/158874981682","kind":"ci","availability":"verified_metadata"},
-        {"label":"Итоговый CI Z14 на следующей базовой ревизии","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51417143522","kind":"ci","availability":"verified_metadata"},
-        {"label":"Итоговое задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51417143522/job/158876010270","kind":"ci","availability":"verified_metadata"},
-        {"label":"Разбор правил","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/01716e86088b419f23fcc2f4d62cc20e38d3b913/research/Z14_KR.md","kind":"source","availability":"reported"},
-        {"label":"Инвентаризация возможностей","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/01716e86088b419f23fcc2f4d62cc20e38d3b913/research/Z14_CAPABILITIES.md","kind":"source","availability":"reported"},
-        {"label":"Входящее назначение D1 для D4","url":"https://github.com/nurislamtagirov444-wq/hydrac/pull/9#issuecomment-8005411538","kind":"receipt","availability":"verified_metadata"},
-        {"label":"D2: квитанция пробуждения","url":"https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-7996352238","kind":"receipt","availability":"verified_metadata"},
-        {"label":"D2: отчёт B14X о шести возвратах","url":"https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005466668","kind":"receipt","availability":"verified_metadata"},
-        {"label":"D3: квитанция C14 после события PR №2","url":"https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005337280","kind":"receipt","availability":"verified_metadata"},
-        {"label":"D3: отчёт C14X о шести возвратах","url":"https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005502440","kind":"receipt","availability":"verified_metadata"},
-        {"label":"D4: квитанция пробуждения по PR №9","url":"https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005354765","kind":"receipt","availability":"verified_metadata"},
-        {"label":"D4: отчёт D14X о шести возвратах","url":"https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005488417","kind":"receipt","availability":"verified_metadata"}
+        {
+          "label": "Ревизия правил команды",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/commit/01716e86088b419f23fcc2f4d62cc20e38d3b913",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск CI из журнала Z14",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51416844871",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify из журнала: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51416844871/job/158874981682",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Итоговый CI Z14 на следующей базовой ревизии",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51417143522",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Итоговое задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51417143522/job/158876010270",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Разбор правил",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/01716e86088b419f23fcc2f4d62cc20e38d3b913/research/Z14_KR.md",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Инвентаризация возможностей",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/01716e86088b419f23fcc2f4d62cc20e38d3b913/research/Z14_CAPABILITIES.md",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Входящее назначение D1 для D4",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/pull/9#issuecomment-8005411538",
+          "kind": "receipt",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "D2: квитанция пробуждения",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-7996352238",
+          "kind": "receipt",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "D2: отчёт B14X о шести возвратах",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005466668",
+          "kind": "receipt",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "D3: квитанция C14 после события PR №2",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005337280",
+          "kind": "receipt",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "D3: отчёт C14X о шести возвратах",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005502440",
+          "kind": "receipt",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "D4: квитанция пробуждения по PR №9",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005354765",
+          "kind": "receipt",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "D4: отчёт D14X о шести возвратах",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8005488417",
+          "kind": "receipt",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Общая регрессия штаба Z12, не отдельная визуализация Z14",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51416844871/artifacts/17699230603",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Подтверждено существование квитанций, а не независимые личности, модель или применённый режим. 17 слотов — план, не число работающих агентов. Доля D2 40%, D1/D3/D4 по 20% — оценка нагрузки, не квоты. Повторный пакет штаба Z12 не является иллюстрацией Z14."
+      "limitations": [
+        "Подтверждено существование квитанций, а не независимые личности, модель или применённый режим. 17 слотов — план, не число работающих агентов. Доля D2 40%, D1/D3/D4 по 20% — оценка нагрузки, не квоты. Повторный пакет штаба Z12 не является иллюстрацией Z14."
+      ]
     },
     {
       "number": 15,
       "short_title": "Аудит и сверка прерванных операций",
       "summary": "Сведены системы Z1–Z14, состояние резервирования и правила восстановления. Журнал сообщает о проверке аутентифицированного обмена внутри loopback, а не между удалёнными аккаунтами.",
       "evidence": [
-        {"label":"Ревизия интеграции Z15","url":"https://github.com/nurislamtagirov444-wq/hydrac/commit/6874b1c919cf051300e4f83ba8f67646e701bc2a","kind":"source","availability":"reported"},
-        {"label":"Запуск CI из журнала Z15","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420446186","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify из журнала: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420446186/job/158887372425","kind":"ci","availability":"verified_metadata"},
-        {"label":"Итоговый CI Z15","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420752395","kind":"ci","availability":"verified_metadata"},
-        {"label":"Итоговое задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420752395/job/158888423955","kind":"ci","availability":"verified_metadata"},
-        {"label":"Системный аудит на ревизии этапа","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/6874b1c919cf051300e4f83ba8f67646e701bc2a/research/Z15_SYSTEM_AUDIT.md","kind":"source","availability":"reported"},
-        {"label":"Системный аудит, прочитанный на ревизии этого индекса","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/03a6d5e8c9530a5e195d9613b083ddb64f082721/research/Z15_SYSTEM_AUDIT.md","kind":"source","availability":"verified_metadata"}
+        {
+          "label": "Ревизия интеграции Z15",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/commit/6874b1c919cf051300e4f83ba8f67646e701bc2a",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск CI из журнала Z15",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420446186",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify из журнала: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420446186/job/158887372425",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Итоговый CI Z15",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420752395",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Итоговое задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420752395/job/158888423955",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Системный аудит на ревизии этапа",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/6874b1c919cf051300e4f83ba8f67646e701bc2a/research/Z15_SYSTEM_AUDIT.md",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Системный аудит, прочитанный на ревизии этого индекса",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/03a6d5e8c9530a5e195d9613b083ddb64f082721/research/Z15_SYSTEM_AUDIT.md",
+          "kind": "source",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Общая регрессия штаба Z12, не отдельная визуализация Z15",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420446186/artifacts/17697504926",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Не подтверждены удалённое переключение между аккаунтами и автоматическая смена координатора. UNKNOWN не разрешает повтор. Пакеты общей браузерной регрессии не считаются отдельной визуализацией Z15."
+      "limitations": [
+        "Не подтверждены удалённое переключение между аккаунтами и автоматическая смена координатора. UNKNOWN не разрешает повтор. Пакеты общей браузерной регрессии не считаются отдельной визуализацией Z15."
+      ]
     },
     {
       "number": 16,
       "short_title": "Коннекторы и безопасная предпроверка Docker MCP",
       "summary": "Сведены документация и узкие наблюдения коннекторов. Журнал сообщает о 453 именованных проверках и 520 синтетических случаях, а также о чтении метаданных Docker в изолированном Linux.",
       "evidence": [
-        {"label":"Ревизия интеграции Z16","url":"https://github.com/nurislamtagirov444-wq/hydrac/commit/0c6616e8ecb79754e8b8583a0e2dc716198757c7","kind":"source","availability":"reported"},
-        {"label":"Запуск CI из журнала Z16","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423257708","kind":"ci","availability":"verified_metadata"},
-        {"label":"Задание verify из журнала: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423257708/job/158897015439","kind":"ci","availability":"verified_metadata"},
-        {"label":"Итоговый CI Z16 на базовой ревизии индекса","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423570988","kind":"ci","availability":"verified_metadata"},
-        {"label":"Итоговое задание verify: success","url":"https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423570988/job/158898078042","kind":"ci","availability":"verified_metadata"},
-        {"label":"Отчёт предпроверки хоста","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/0c6616e8ecb79754e8b8583a0e2dc716198757c7/research/Z16_HOST_PREFLIGHT.md","kind":"source","availability":"reported"},
-        {"label":"Отчёт о коннекторах на ревизии этапа","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/0c6616e8ecb79754e8b8583a0e2dc716198757c7/research/Z16_CONNECTORS.md","kind":"source","availability":"reported"},
-        {"label":"Отчёт о коннекторах, прочитанный на базовой ревизии индекса","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/03a6d5e8c9530a5e195d9613b083ddb64f082721/research/Z16_CONNECTORS.md","kind":"source","availability":"verified_metadata"}
+        {
+          "label": "Ревизия интеграции Z16",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/commit/0c6616e8ecb79754e8b8583a0e2dc716198757c7",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Запуск CI из журнала Z16",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423257708",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Задание verify из журнала: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423257708/job/158897015439",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Итоговый CI Z16 на базовой ревизии индекса",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423570988",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Итоговое задание verify: success",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423570988/job/158898078042",
+          "kind": "ci",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Отчёт предпроверки хоста",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/0c6616e8ecb79754e8b8583a0e2dc716198757c7/research/Z16_HOST_PREFLIGHT.md",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Отчёт о коннекторах на ревизии этапа",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/0c6616e8ecb79754e8b8583a0e2dc716198757c7/research/Z16_CONNECTORS.md",
+          "kind": "source",
+          "availability": "reported"
+        },
+        {
+          "label": "Отчёт о коннекторах, прочитанный на базовой ревизии индекса",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/03a6d5e8c9530a5e195d9613b083ddb64f082721/research/Z16_CONNECTORS.md",
+          "kind": "source",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Общая регрессия штаба Z12, не отдельная визуализация Z16",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423257708/artifacts/17700479118",
+          "kind": "artifact",
+          "availability": "verified_metadata"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "Успех CI не доказывает подключение всех сервисов. На Windows Server совместимый Engine не подтверждён; удалённый MCP и резерв для всех аккаунтов не развёрнуты. Итоговый запуск относится к Z16, не к Z17."
+      "limitations": [
+        "Успех CI не доказывает подключение всех сервисов. На Windows Server совместимый Engine не подтверждён; удалённый MCP и резерв для всех аккаунтов не развёрнуты. Итоговый запуск относится к Z16, не к Z17."
+      ]
     },
     {
       "number": 17,
       "short_title": "Предварительный индекс доказательств",
       "summary": "На базовой ревизии сведены результаты предыдущих этапов, ссылки на проверки и доступные метаданные визуальных артефактов. Решение о приёмке остаётся в каноническом журнале.",
       "evidence": [
-        {"label":"Прочитанный канонический журнал на базе Z17","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/03a6d5e8c9530a5e195d9613b083ddb64f082721/coordination/task-journal.json","kind":"source","availability":"verified_metadata"},
-        {"label":"Историческая ссылка в записи Z17","url":"https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json","kind":"source","availability":"reported"}
+        {
+          "label": "Прочитанный канонический журнал на базе Z17",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/03a6d5e8c9530a5e195d9613b083ddb64f082721/coordination/task-journal.json",
+          "kind": "source",
+          "availability": "verified_metadata"
+        },
+        {
+          "label": "Историческая ссылка в записи Z17",
+          "url": "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json",
+          "kind": "source",
+          "availability": "reported"
+        }
       ],
       "visual_status": "no_visual",
       "visual": [],
-      "limitations": "На этом срезе итогового CI и изображения Z17 ещё нет. Добавлять их можно только после проверки собственного запуска интеграции и связи артефакта с его ревизией; результаты Z16 не заменяют эту проверку."
+      "limitations": [
+        "На этом срезе итогового CI и изображения Z17 ещё нет. Добавлять их можно только после проверки собственного запуска интеграции и связи артефакта с его ревизией; результаты Z16 не заменяют эту проверку."
+      ]
     }
   ]
 }
