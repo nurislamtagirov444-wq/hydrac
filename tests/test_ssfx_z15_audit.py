@@ -179,6 +179,36 @@ class ContinuityAuditTests(unittest.TestCase):
                 self.assertIs(row["retry_allowed"], False)
                 self.assert_no_authority(result)
 
+    def test_missing_or_transport_only_recovery_is_unresolved(self):
+        for relay in (None, "delivered"):
+            for watchdog in (None, "pending", "authorized", "reported"):
+                for revision in (REV, OLD):
+                    with self.subTest(relay=relay, watchdog=watchdog, revision=revision):
+                        item = recovery(relay_state=relay, watchdog_state=watchdog,
+                                        revision=revision)
+                        result = audit(recoveries=[item])
+                        row = result["recoveries"][0]
+                        self.assertEqual(row["relay_state"], relay)
+                        self.assertEqual(row["watchdog_state"], watchdog)
+                        self.assertEqual(row["recommendation"], "hold_unknown")
+                        self.assertEqual(row["stale"], revision != REV)
+                        self.assertIs(row["retry_allowed"], False)
+                        self.assert_no_authority(result)
+
+    def test_exact_terminal_observation_only_allows_review_not_replay(self):
+        cases = [
+            recovery(relay_state="observed", watchdog_state=None),
+            recovery(relay_state=None, watchdog_state="observed"),
+            recovery(relay_state="delivered", watchdog_state="observed"),
+            recovery(relay_state="definitive_non_execution", watchdog_state="pending"),
+        ]
+        for item in cases:
+            with self.subTest(item=item):
+                result = audit(recoveries=[item])
+                self.assertEqual(result["recoveries"][0]["recommendation"], "review_only")
+                self.assertIs(result["recoveries"][0]["retry_allowed"], False)
+                self.assert_no_authority(result)
+
     def test_conflicting_terminal_recovery_evidence_remains_visible_and_held(self):
         item = recovery(relay_state="definitive_non_execution", watchdog_state="observed")
         result = audit(recoveries=[item])
