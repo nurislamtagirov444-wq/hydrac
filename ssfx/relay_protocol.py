@@ -241,17 +241,18 @@ class RelayStore:
                          VALUES(?,?,?,?,?,?,?,'claimed')""", (intent.operation_id, *record))
             return True
 
-    def record_delivery_receipt(self, intent, raw_receipt, *, trusted_source, observed_binding):
+    def record_delivery_receipt(self, intent, raw_receipt, *, trusted_source, observed_binding, observed_context):
         """Record a host-bound receipt; does not establish worker runtime or send anything.
 
         Late exact observations may settle unknown; claimed/unknown operations
         cannot be reassigned by this API. Host authenticates principal and
-        independently obtains observed binding; a caller must not trust raw fields.
+        independently obtains observed route and payload/context bindings; a caller
+        must not substitute request fields or echoes for those observations.
         """
         host = self._delivery_source(intent)
         _check(type(trusted_source) is str and trusted_source == host, "delivery source mismatch")
         rec = validate_receipt(intent, raw_receipt, trusted_source=trusted_source,
-                               observed_binding=observed_binding)
+                               observed_binding=observed_binding, observed_context=observed_context)
         outcome = rec["status"]
         digest = hashlib.sha256(_json(rec).encode("utf-8")).hexdigest()
         with self._tx(write=True) as db:
