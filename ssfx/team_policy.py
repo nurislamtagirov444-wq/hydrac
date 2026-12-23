@@ -63,6 +63,8 @@ def plan_assignment(request,journal,*,authority,active_assignments,completed_dep
     """Plan one worker + independent reviewer, without reserving or invoking anything.
     Repeat calls with updated host assignments/capacity before using another plan.
     Capability labels merely constrain selection; tool_router must check current authority.
+    Budget is in nonmonetary abstract integer units, matching router budget_units.
+    Plan output is detached from mutable request data; the trusted host must preserve it.
     """
     _need(type(request) is dict and set(request)==_REQUEST,"invalid_request_fields")
     try:current=validate(journal)
@@ -95,7 +97,8 @@ def plan_assignment(request,journal,*,authority,active_assignments,completed_dep
             if slot in authority:busy_principals.add(authority[slot]["principal"])
     def result(status,reason,worker=None,reviewer=None):
         return {"status":status,"reason":reason,"worker":worker,"reviewer":reviewer,
-                "task_id":tid,"base_sha":base,"paths":paths,"dispatch":False,"authority_granted":False}
+                "task_id":tid,"base_sha":base,"paths":list(paths),"required_capabilities":sorted(caps),"budget":budget,
+                "dispatch":False,"authority_granted":False}
     if tid in seen:return result("blocked","already_assigned")
     if any(within(p.casefold(),q.casefold()) or within(q.casefold(),p.casefold()) for p in paths for q in occupied):
         return result("blocked","path_conflict")
