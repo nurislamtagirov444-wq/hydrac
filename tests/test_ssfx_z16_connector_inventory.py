@@ -133,6 +133,27 @@ class ConnectorInventoryTests(unittest.TestCase):
         self.assert_rejected([record(source="none", status="unknown",
                                      scope="none", evidence_ref="obs.unbound")])
 
+    def test_credential_shaped_labels_and_refs_are_rejected_without_echo(self):
+        # Deliberately short, synthetic markers, not usable credentials.
+        invalid = [
+            record(connector="ghp_fixture"),
+            record(capability="github_pat_fixture"),
+            record(capability="provider.sk-fixture"),
+            record(evidence_ref="obs.sk-fixture"),
+            record(evidence_ref="obs.glpat-fixture"),
+            record(evidence_ref="obs.xoxb-fixture"),
+            record(evidence_ref="obs.AKIAFIXTURE0"),
+            record(evidence_ref="obs.eyJfixture.fixture.fixture"),
+            record(evidence_ref=f"{REPO}/blob/{BASE}/docs/ghp_fixture.md"),
+            record(evidence_ref=f"{REPO}/blob/{BASE}/docs/obs.sk-fixture.md"),
+        ]
+        for n, item in enumerate(invalid):
+            with self.subTest(n=n), self.assertRaisesRegex(ValueError, "^[a-z_]+$"):
+                inventory([item])
+        # Ordinary labels must not trigger the sk- prefix heuristic.
+        ordinary = record(capability="task-fetch", evidence_ref="obs.safe-fixture")
+        self.assertEqual(inventory([ordinary])["rows"][0]["capability"], "task-fetch")
+
     def test_stale_evidence_preserved_but_not_current(self):
         positives = [
             record(source="catalog", status="catalog", evidence_ref="obs.catalog"),
