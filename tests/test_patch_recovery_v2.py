@@ -30,3 +30,12 @@ class PatchRecoveryV2(unittest.TestCase):
    self.assertEqual((root/'a.py').read_text(),'old-a.py'); self.assertEqual((root/'c.py').read_text(),'old-c.py')
    self.assertEqual((root/'b.py').read_text(),'new-b.py')
    self.assertEqual([p.read_text() for p in root.glob('.agentdesk-*')],['old-b.py'])
+ def test_ambiguous_second_edit_leaves_first_unchanged(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d); a=root/'a.py'; b=root/'b.py'
+   a.write_text('old'); b.write_text('ambiguous ambiguous')
+   with self.assertRaisesRegex(Error,'match exactly once'):
+    pm.validate_apply(root,[dict(path='a.py',before='old',after='new'),dict(path='b.py',before='ambiguous',after='new')],['a.py','b.py'])
+   self.assertEqual(a.read_text(),'old')
+   self.assertEqual(b.read_text(),'ambiguous ambiguous')
+   self.assertEqual(list(root.glob('.agentdesk-*')),[])
