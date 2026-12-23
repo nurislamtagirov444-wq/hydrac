@@ -183,24 +183,26 @@
     {
       "number": 15,
       "title": "Unified audit report and continuity/failover",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/commit/6874b1c919cf051300e4f83ba8f67646e701bc2a",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51420446186",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/6874b1c919cf051300e4f83ba8f67646e701bc2a/research/Z15_SYSTEM_AUDIT.md"
+      ],
+      "remaining": "All four Dots contributed scoped code; 395 named checks, 456 synthetic cases and actual authenticated loopback HTTP verified. Same DB durable reservation, lease/checkpoint, one-shot arm, UNKNOWN hold and conservative observed hold; pure safe independent unstarted-work handoff and audit. No successful-work release, alternate armed/released intent lineage, cross-account remote backup deployment, automatic leader takeover or provider calls verified. Workload weights estimated, reported native workers not independently attested. Practical report delivered; acceptance remains partial."
+    },
+    {
+      "number": 16,
+      "title": "Connector documentation and safe Docker MCP integration",
       "reported": false,
       "implementation": "in_progress",
       "acceptance": "pending",
       "evidence": [
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
       ],
-      "remaining": "Build continuity using existing RelayStore/Watchdog and compatible transport, exact durable claims, bounded lease/budget and UNKNOWN hold; audit all systems and report. Plan workload D2 40%, D1/D3/D4 20% each, estimates only; no new competing ledger, no quota circumvention. Custom backup channel only when authorized and verified, primary GitHub remains operational."
-    },
-    {
-      "number": 16,
-      "title": "Connector documentation and safe Docker MCP integration",
-      "reported": false,
-      "implementation": "queued",
-      "acceptance": "pending",
-      "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
-      ],
-      "remaining": "Await completion and report of task 15 before initiating implementation."
+      "remaining": "Verify current official connector capabilities and compatibility, safe Docker MCP read-only preflight and supported configuration/isolated smoke tests only if no harm/reboot/security changes, evaluate official private backup transport; no unsupported deployment, paid or account claims."
     },
     {
       "number": 17,
