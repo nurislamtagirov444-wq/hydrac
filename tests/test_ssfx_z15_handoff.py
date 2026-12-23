@@ -78,6 +78,23 @@ class HandoffTests(unittest.TestCase):
         args["prior_projection"]["attempt_consumed"]=True
         self.assertEqual(recommend_handoff(r,j,**args)["reason"],"prior_hold_or_review_only")
 
+    def test_incoherent_prior_projection_preserves_capacity(self):
+        r,j,args=fixture()
+        for state,held,consumed in (
+            ("unknown",False,True),("observed",False,True),
+            ("definitive_non_execution",False,True),("reserved",False,False),
+            ("unknown",True,False),("observed",True,False),
+            ("definitive_non_execution",True,False),("reserved",True,True),
+            ("released",True,False),
+        ):
+            q={**args["prior_projection"],"state":state,"holds_resources":held,
+               "attempt_consumed":consumed}
+            with self.subTest(state=state,held=held,consumed=consumed):
+                out=recommend_handoff(r,j,**{**args,"prior_projection":q})
+                self.assertEqual(out["reason"],"prior_projection_mismatch")
+                self.assertIsNone(out["plan"])
+                self.assertFalse(out["dispatch"])
+
     def test_stale_projection_and_candidate_reservation(self):
         r,j,args=fixture()
         self.assertEqual(recommend_handoff(r,j,**{**args,"candidate_projection":args["prior_projection"]})["reason"],
