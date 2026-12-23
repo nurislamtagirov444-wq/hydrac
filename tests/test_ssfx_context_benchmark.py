@@ -35,7 +35,11 @@ def full_baseline(query, eligible):
 
 def execute(records, query, *, current=None, required=(), limit=20000):
     if current is None:
-        current = {r.record_id: r.revision for r in records}
+        current = {}
+        for r in records:
+            if r.record_id in current and current[r.record_id] != r.revision:
+                raise AssertionError("ambiguous fixture needs independent revision manifest")
+            current[r.record_id] = r.revision
     return pack_context(tuple(records), recipient=R, query=query,
                         current_revisions=current, required_ids=tuple(required),
                         max_bytes=limit)
@@ -137,11 +141,17 @@ class ContextBenchmarkTest(unittest.TestCase):
         old = rec("ci", "STALE_CI_SUCCESS", revision="v1")
         fresh = rec("ci", "CURRENT_HEAD_CI_PENDING", revision="v2")
         rows = [goal, mode, old, uncertain, block, fresh]
-        current = {r.record_id: r.revision for r in rows}
+        # Explicit trusted fixture manifest, independent of candidate ordering.
+        current = {"goal-3": "v1", "exact-mode": "v1", "ui-v-attestation": "v1",
+                   "unknown-timeout": "v1", "ci": "v2"}
         result, _ = pair(rows, "CI", [goal, mode, uncertain, block, fresh],
                          [goal, mode, uncertain, block, fresh],
                          current=current, required=("ci",))
         self.assertNotIn("STALE_CI_SUCCESS", canonical(result))
+        reordered = execute(list(reversed(rows)), "CI", current=current, required=("ci",))
+        self.assertEqual(result, reordered)
+        with self.assertRaises(AssertionError):
+            execute(rows, "CI", required=("ci",))
 
         # 4. Inaccessible synthetic record must not leak content, ID or even
         # contribute its length to the measured baseline.
