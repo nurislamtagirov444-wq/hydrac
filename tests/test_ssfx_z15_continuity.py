@@ -316,6 +316,39 @@ class ContinuityTests(unittest.TestCase):
         self.assertTrue(self.reserve(job(2, path="SSFX/unit1", budget=2), budget_limit=5,
             capacity_limit=1, now=22, expires_at=40))
 
+    def test_expiry_projection_is_pure_but_checkpoint_fences_clock(self):
+        j = job(1)
+        self.reserve(j)
+        expired = self.state(j, now=20)
+        self.assertEqual(expired["reason"], "lease_expired_unarmed")
+        self.assertEqual(expired["checkpoint_at"], 10)
+        before = self.state(j, now=19)
+        self.assertEqual(before["reason"], "lease_active")
+        self.assertEqual(before["checkpoint_at"], 10)
+
+        def checkpoint(now, **changes):
+            kwargs = dict(trusted_source=COORD, lease_id=j[1]["lease_id"], now=now)
+            kwargs.update(changes)
+            return self.store.checkpoint_continuity(j[0]["operation_id"], **kwargs)
+
+        with self.assertRaises(ValueError):
+            checkpoint(20, trusted_source="w1")
+        with self.assertRaises(ValueError):
+            checkpoint(20, lease_id=digest("wrong-lease"))
+        self.assertEqual(self.state(j, now=19)["checkpoint_at"], 10)
+        self.assertTrue(checkpoint(20))
+        self.assertFalse(checkpoint(20))
+        self.reopen()
+        expired = self.state(j, now=20)
+        self.assertEqual(expired["checkpoint_at"], 20)
+        self.assertEqual(expired["reason"], "lease_expired_unarmed")
+        self.assertIs(expired["attempt_consumed"], False)
+        self.assertIs(expired["holds_resources"], True)
+        self.rejects("continuity_clock_rollback", checkpoint, 19)
+        self.rejects("continuity_clock_rollback", self.arm, j, now=19)
+        self.rejects("continuity_lease_expired", self.arm, j, now=20)
+        self.assertTrue(self.release(j, "expired", now=20))
+
     def test_one_shot_arm_is_atomic(self):
         j = job(1)
         self.reserve(j)
