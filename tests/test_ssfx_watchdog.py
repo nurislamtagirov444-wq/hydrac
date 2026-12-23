@@ -37,10 +37,12 @@ class WatchdogTests(unittest.TestCase):
         return self.w.register(key or self.key, **args)
 
     def event(self, event_id, kind, now=110, source="monitor", key=None,
-              evidence_digest=DIGEST, reason=None):
+              evidence_digest=DIGEST, reason=None, sequence=None, occurred_at="default"):
         return self.w.record(key or self.key, event_id, source=source,
                              evidence_kind=kind, evidence_digest=evidence_digest,
-                             observed_at=now, reason=reason)
+                             observed_at=now, sequence=now if sequence is None else sequence,
+                             occurred_at=now if occurred_at == "default" else occurred_at,
+                             reason=reason)
 
     def read(self, now=110, key=None, j=None):
         return self.w.project(key or self.key, journal=j or self.j, now=now)
@@ -90,17 +92,22 @@ class WatchdogTests(unittest.TestCase):
     def test_duplicate_collision_wrong_revision_and_clock_rollback(self):
         self.register()
         self.assertTrue(self.event("auth", "coordinator_assignment", now=101))
-        self.assertFalse(self.event("auth", "coordinator_assignment", now=117))
+        self.assertFalse(self.event("auth", "coordinator_assignment", now=117,
+                                    sequence=101, occurred_at=101))
         self.assertEqual(self.read()["last_evidence_at"], 101)
         self.rejected("event_id_collision", self.event, "auth", "coordinator_assignment",
-                      now=110, evidence_digest="c"*64)
+                      now=110, sequence=101, occurred_at=101, evidence_digest="c"*64)
         self.rejected("revision_conflict", self.event, "stale", "self_report",
                       key=replace(self.key, revision="c"*40), source=self.key.participant)
         other = replace(self.key, operation_id="another")
         self.register(other)
         self.rejected("event_id_collision", self.event, "auth", "coordinator_assignment", key=other)
         self.rejected("clock_rollback", self.event, "past", "self_report", now=100,
-                      source=self.key.participant)
+                      source=self.key.participant, sequence=104)
+        self.rejected("stale_sequence", self.event, "stale-seq", "self_report", now=110,
+                      source=self.key.participant, sequence=100, occurred_at=109)
+        self.rejected("stale_occurrence", self.event, "old-record", "self_report", now=110,
+                      source=self.key.participant, sequence=110, occurred_at=100)
         self.assertTrue(self.event("notice", "transport_receipt", now=112))
         self.assertEqual(self.read(now=113)["last_evidence_at"], 101)
         self.rejected("clock_rollback", self.read, now=111)
@@ -114,9 +121,11 @@ class WatchdogTests(unittest.TestCase):
         self.rejected("independent_source_required", self.event, "bad-proof", "ci_artifact",
                       now=103, source=self.key.participant)
         self.event("artifact", "ci_artifact", now=104, source="independent-checker")
+        self.event("new-weak-report", "self_report", now=115, source=self.key.participant)
         out = self.read(now=130)
         self.assertEqual(out["state"], "observed")
         self.assertEqual(out["last_evidence_kind"], "ci_artifact")
+        self.assertEqual(out["last_evidence_at"], 104)
         self.assertTrue(out["artifact_observed"])
         self.assertFalse(out["runtime_identity_attested"])
         self.assertFalse(out["worker_hung_confirmed"])
@@ -142,6 +151,20 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(self.read(now=113, key=other)["state"], "unknown")
         self.event("late-proof", "independent_readback", now=114, key=other, source="checker")
         self.assertEqual(self.read(now=115, key=other)["state"], "observed")
+
+    def test_reading_old_evidence_does_not_freshen_occurrence(self):
+        self.register()
+        self.event("auth", "coordinator_assignment", now=101)
+        self.event("old-comment", "self_report", now=119, occurred_at=102,
+                   source=self.key.participant)
+        self.assertEqual(self.read(now=119)["last_evidence_at"], 102)
+        self.assertEqual(self.read(now=119)["last_checked_at"], 119)
+        self.assertEqual(self.read(now=120)["state"], "unknown")
+        key = replace(self.key, operation_id="new-operation")
+        self.register(key)
+        self.event("undated", "coordinator_assignment", now=110, occurred_at=None, key=key)
+        self.assertEqual(self.read(key=key)["state"], "authorized")
+        self.assertIsNone(self.read(key=key)["last_evidence_at"])
 
     def test_durable_concurrent_alert_claim_does_not_repeat(self):
         self.register()
