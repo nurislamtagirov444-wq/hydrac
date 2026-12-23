@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scope": "SS-FX numbered task sequence",
-  "rule": "Start next task only after prior evaluated, verified where possible, and report delivered. Separate delivery, implementation, live acceptance.",
+  "rule": "Start next task only after prior evaluated, verified where possible, and report delivered. Separate delivery, implementation, live acceptance. Owner-authorized follow-up COORD-01 active before further live acceptance. Immutable assignment manifest: https://github.com/nurislamtagirov444-wq/hydrac/blob/744da1fc19370901cefb7403883159bba12ab926/coordination/coordination-round.json. Use exact COORD-01 event and assigned paths; preserve historical numbered rows. No executable authority or provider dispatch.",
   "tasks": [
     {
       "number": 1,
