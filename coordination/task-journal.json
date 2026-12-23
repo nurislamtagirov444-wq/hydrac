@@ -156,24 +156,26 @@
     {
       "number": 13,
       "title": "Fast reliable inter-Dot and SK context delivery",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/commit/eb146a9090cb09c55d536d220a9033200a5da66f",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51414073639",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/eb146a9090cb09c55d536d220a9033200a5da66f/research/Z13_KR.md"
+      ],
+      "remaining": "Immutable route/context/receipt binding, strict relay and Google queue, UNKNOWN hold and regression verified; 303 named checks, 264 prior and 64 new synthetic cases. Local synthetic packed UTF8 82664 to 33896 bytes (59% lower); no actual tokens/provider latency or live all-account dispatch measured. D2 mailbox response reported, D3/D4 enrollment and actual host identity/remote chat continuation unconfirmed. Practical report delivered; acceptance remains partial."
+    },
+    {
+      "number": 14,
+      "title": "Team roles, tool and skill orchestration",
       "reported": false,
       "implementation": "in_progress",
       "acceptance": "pending",
       "evidence": [
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
       ],
-      "remaining": "Build reliable context and identity binding, delivery acknowledgement, deduplication, error/hang monitoring, timeouts and safe UNKNOWN handling; test existing interfaces and actual supported connectors without false delivery claims."
-    },
-    {
-      "number": 14,
-      "title": "Team roles, tool and skill orchestration",
-      "reported": false,
-      "implementation": "queued",
-      "acceptance": "pending",
-      "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
-      ],
-      "remaining": "Await completion and report of task 13 before initiating implementation."
+      "remaining": "Build a unified team command/roles/tool capability and assignment system over existing journal and delivery protocol, preserve prior interfaces, distinguish verified vs planned access and guard scope/conflicts."
     },
     {
       "number": 15,
