@@ -113,7 +113,7 @@ def draft(journal,revision,when,request):
     need(type(num) is int and current==num and rows[num-1]["implementation"]=="in_progress","only current in-progress task may be drafted")
     need(type(recipient) is str and recipient in RECIPIENTS,"unknown intended recipient")
     need(type(request["base_sha"]) is str and request["base_sha"]==revision,"stale or different base")
-    need(type(request["priority"]) is str and request["priority"] in ("normal","high","critical"),"invalid draft priority")
+    need(type(request["priority"]) is str and request["priority"] in ("low","normal","high"),"invalid draft priority")
     paths=request["scope"];constraints=request["constraints"];accept=request["acceptance"]
     need(type(paths) is list and 1<=len(paths)<=16,"invalid scope")
     paths=[clean_path(p) for p in paths]
@@ -135,7 +135,7 @@ def draft(journal,revision,when,request):
     command=canonical({"schema":"ssfx.hq.command.v1","mode":"draft","dispatch":False,"recipient":recipient,
         "task":num,"repository":REPO,"base_sha":revision,"scope":paths,"goal":goal,"constraints":constraints,
         "acceptance":accept,"deliverable":deliverable,"spec_rev":compiled["spec_rev"]})
-    need(len(command.encode("utf-8"))<=4000,"draft exceeds application import budget")
+    need(len(command.encode("utf-8"))<=1800,"draft exceeds application import budget")
     identifier=hashlib.sha256((command+"\n"+request["priority"]+"\n"+when).encode("utf-8")).hexdigest()[:32]
     return {"schema":"ssfx.hq.drafts.v1","drafts":[{"id":identifier,"task":num,
         "command":command,"priority":request["priority"],"created_at":when}]}
