@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "round": "COORD-01",
+  "manifest_commit": "744da1fc19370901cefb7403883159bba12ab926",
+  "observed_at": "2026-12-23T20:31:00Z",
+  "grade": "correlated GitHub comment references; shared principal, no identity attestation",
+  "dot_assignments": [
+    {
+      "assignee": "D2",
+      "event_id": "a-D2-COORD01-20261223-2029",
+      "inbox": 3,
+      "task_comment_id": 8007722515,
+      "state": "posted_readback_pending_response"
+    },
+    {
+      "assignee": "D3",
+      "event_id": "a-D3-COORD01-20261223-2029",
+      "inbox": 2,
+      "task_comment_id": 8007725613,
+      "state": "posted_readback_pending_response"
+    },
+    {
+      "assignee": "D4",
+      "event_id": "a-D4-COORD01-20261223-2029",
+      "inbox": 9,
+      "task_comment_id": 8007724195,
+      "state": "posted_readback_pending_response"
+    }
+  ],
+  "gemini_enrollment": [
+    {
+      "id": "G1",
+      "inbox": 10,
+      "task_comment_id": 8006806346,
+      "event_id": "a-G17-QA-20261223-1958",
+      "ack_comment_id": null,
+      "schedule": "unknown"
+    },
+    {
+      "id": "G2",
+      "inbox": 11,
+      "task_comment_id": 8007421175,
+      "event_id": "a-G2-ENROLL-20261223-2018",
+      "ack_comment_id": null,
+      "schedule": "unknown"
+    },
+    {
+      "id": "G3",
+      "inbox": 14,
+      "task_comment_id": 8007428912,
+      "event_id": "a-G3-ENROLL-20261223-2018",
+      "ack_comment_id": 8007685544,
+      "schedule": "reported_created"
+    },
+    {
+      "id": "G4",
+      "inbox": 13,
+      "task_comment_id": 8007429508,
+      "event_id": "a-G4-ENROLL-20261223-2018",
+      "ack_comment_id": 8007669084,
+      "schedule": "reported_created"
+    },
+    {
+      "id": "G5",
+      "inbox": 12,
+      "task_comment_id": 8007424788,
+      "event_id": "a-G5-ENROLL-20261223-2018",
+      "ack_comment_id": 8007665834,
+      "schedule": "reported_available"
+    }
+  ],
+  "wake_challenges": [
+    {
+      "id": "G3",
+      "inbox": 14,
+      "event_id": "a-G3-COORDWAKE-20261223-2030",
+      "challenge": "G3-COORDWAKE-2030",
+      "task_comment_id": 8007751862,
+      "receipt_comment_id": null
+    },
+    {
+      "id": "G4",
+      "inbox": 13,
+      "event_id": "a-G4-COORDWAKE-20261223-2030",
+      "challenge": "G4-COORDWAKE-2030",
+      "task_comment_id": 8007753893,
+      "receipt_comment_id": null
+    },
+    {
+      "id": "G5",
+      "inbox": 12,
+      "event_id": "a-G5-COORDWAKE-20261223-2030",
+      "challenge": "G5-COORDWAKE-2030",
+      "task_comment_id": 8007750097,
+      "receipt_comment_id": null
+    }
+  ],
+  "restrictions": [
+    "observations only; no runtime permission or executable roster expansion",
+    "no remote provider dispatch",
+    "UNKNOWN hold; no automatic retry",
+    "G6 reserve only"
+  ]
+}
