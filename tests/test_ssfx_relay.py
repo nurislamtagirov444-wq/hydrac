@@ -22,17 +22,17 @@ CI = f"https://github.com/{REPO}/actions/runs/99"
 COMMIT = f"https://github.com/{REPO}/commit/{HEAD}"
 
 
-def event(kind, eid=None, **extra):
+def event(template_kind, eid=None, **extra):
     identity = {"assign": ("c", "coord-team", "team-a", "assigned"),
                 "ack": ("a", "team-a", "c", "acknowledged"),
                 "start": ("w", "team-a", "c", "running"),
                 "submit": ("a", "team-a", "c", "review"),
                 "verify": ("v", "team-v", "team-a", "verified")}
-    who, team, to, status = identity[kind]
-    obj = {"protocol": "ssfx/1", "event_id": eid or kind, "from": who, "team": team,
-           "to": to, "task": "T1", "kind": kind, "base_sha": BASE,
+    who, team, to, status = identity[template_kind]
+    obj = {"protocol": "ssfx/1", "event_id": eid or template_kind, "from": who, "team": team,
+           "to": to, "task": "T1", "kind": template_kind, "base_sha": BASE,
            "status": status, "evidence": []}
-    if kind == "assign":
+    if template_kind == "assign":
         obj["paths"] = ["src/synthetic"]
     obj.update(extra)
     return json.dumps(obj)
