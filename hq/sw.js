@@ -1,6 +1,6 @@
 /* Cache only the versioned public HQ shell, never imported/private data. */
 "use strict";
-const PREFIX="ssfx-hq-shell-", CACHE=PREFIX+"z12-current-ref-v2";
+const PREFIX="ssfx-hq-shell-", CACHE=PREFIX+"z12-owner-view-v3";
 const ASSETS=["./index.html","./styles.css","./app.js","./data.js","./manifest.webmanifest","./icons.svg"];
 const URLS=new Set(ASSETS.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener("install",event=>event.waitUntil((async()=>{
