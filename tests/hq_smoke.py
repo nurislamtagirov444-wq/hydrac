@@ -92,6 +92,9 @@ class Driver:
         element = self.element(selector)
         self.command('/element/'+element+'/value', 'POST', {'text':str(path.absolute()),'value':list(str(path.absolute()))})
 
+    def evaluate_async(self, script, *args):
+        return self.command("/execute/async", "POST", {"script":script,"args":args})
+
     def navigate(self, url):
         self.command("/url", "POST", {"url": url})
 
@@ -181,6 +184,10 @@ def set_control(driver, selector, value, event):
                     selector, value, event)
 
 
+def visible(driver, selector):
+    return driver.evaluate("const e=document.querySelector(arguments[0]);return !!e && e.getClientRects().length>0",selector)
+
+
 def writable_snapshot(snapshot):
     return json.loads(json.dumps(snapshot))
 
@@ -199,6 +206,90 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         driver.navigate(url)
         driver.cdp("Emulation.setEmulatedMedia", {"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
         driver.viewport(1440, 900)
+        wait_until(lambda: visible(driver,"#owner-view") and
+                   "Что сейчас делается" in text(driver,"#owner-content h2"),
+                   message="simple owner view not default")
+        require(not visible(driver,"#technical-view"), "technical panel shown by default")
+        require("З12" in text(driver,"#owner-current-label"), "pinned active task missing from owner view")
+        require("Встроенный публичный снимок" in text(driver,"#owner-source-label")
+                and "отчёты 11/17" in text(driver,"#owner-source-label")
+                and "2026-" in text(driver,"#owner-source-label"), "owner freshness/source label hidden")
+        require(driver.evaluate("return document.documentElement.scrollWidth <= innerWidth"),
+                "owner desktop horizontal overflow")
+        driver.screenshot(output/"hq-desktop.png", 1440, 900)
+
+        # Owner controls may render/copy only; detect any hidden fetch attempts.
+        driver.evaluate("window.__hqSmokeFetches=[];window.fetch=(...a)=>{window.__hqSmokeFetches.push(String(a[0]));return Promise.reject(new Error('synthetic blocked fetch'))}")
+        for button,heading in (("#owner-completed","Готовые отчёты"),
+                               ("#owner-problems","Проблемы и ограничения"),
+                               ("#owner-reports","Отчёты и доказательства"),
+                               ("#owner-active","Что сейчас делается")):
+            driver.click(button)
+            require(text(driver,"#owner-content h2")==heading,"owner action routed incorrectly: "+button)
+            require(visible(driver,"#owner-view") and not visible(driver,"#technical-view"),
+                    "owner summary unexpectedly opened technical view")
+            if button in ("#owner-completed","#owner-reports"):
+                require(driver.evaluate("return document.querySelectorAll('#owner-content .owner-task-card').length")==11,
+                        "owner reported list count")
+            if button=="#owner-reports":
+                require(driver.evaluate("return document.querySelectorAll('#owner-content .evidence-list a').length>0"),
+                        "owner report evidence missing")
+            if button=="#owner-problems":
+                require("не подтверждены" in text(driver,"#owner-content"), "owner problems disclaimer missing")
+        driver.click("#owner-give-task")
+        require(text(driver,"#owner-content h2")=="Дать поручение"
+                and visible(driver,"#owner-command") and visible(driver,"#owner-copy"),
+                "owner draft composer missing")
+        require("Сайт не запускает агентов" in text(driver,"#owner-content"),
+                "owner local-only copy disclaimer missing")
+        owner_sample="Синтетическое поручение для ручного копирования"
+        set_control(driver,"#owner-command",owner_sample,"input")
+        driver.click("#owner-copy")
+        wait_until(lambda: visible(driver,"#owner-copy-output"),message="copy output not created")
+        require(driver.evaluate("return document.querySelector('#owner-copy-output').value")=="З12\n"+owner_sample,
+                "copy text not bound to active task")
+        wait_until(lambda:text(driver,"#owner-command-status").startswith(("Скопировано.","Текст выделен."))
+                   and "Не отправлено." in text(driver,"#owner-command-status"),
+                   message="manual copy not labeled as unsent")
+        require(driver.evaluate("return window.__hqSmokeFetches.length")==0,
+                "owner summary/copy triggered a request")
+        driver.click("#owner-technical")
+        require(visible(driver,"#technical-view") and not visible(driver,"#owner-view"),
+                "technical view not opened")
+        require(driver.evaluate("return document.querySelectorAll('#draft-history .row').length")==0,
+                "owner copy mutated technical draft storage")
+        driver.click("#owner-back")
+        require(visible(driver,"#owner-view") and not visible(driver,"#technical-view"),
+                "back action failed")
+        driver.click("#owner-active")
+        # Simulate the documented public snapshot endpoints only. No actual external request.
+        driver.evaluate("const snap=arguments[0];window.__hqSmokeFetches=[];window.fetch=(u,o)=>{"
+                        "window.__hqSmokeFetches.push([String(u),o.credentials,o.cache,o.redirect]);"
+                        "const root='https://api.github.com/repos/nurislamtagirov444-wq/hydrac/commits/ssfx-current';"
+                        "const raw='https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/'+snap.source.revision+'/coordination/task-journal.json';"
+                        "const body=u===root?{sha:snap.source.revision,commit:{committer:{date:snap.source.observed_at}}}:u===raw?snap.journal:null;"
+                        "return body?Promise.resolve(new Response(JSON.stringify(body),{status:200})):Promise.reject(new Error('unexpected URL'));};",
+                        generated)
+        driver.click("#owner-refresh")
+        wait_until(lambda:"Получен публичный снимок" in text(driver,"#owner-notification"),
+                   message="owner snapshot refresh did not accept synthetic public endpoint response")
+        require(("З%d" % next_task) in text(driver,"#owner-current-label")
+                and "Публичный снимок GitHub · не live" in text(driver,"#owner-source-label")
+                and "отчёты %d/17" % sum(t["reported"] for t in generated["journal"]["tasks"]) in text(driver,"#owner-source-label"),
+                "owner refresh no current public source or non-live label")
+        expected_requests=[
+            ["https://api.github.com/repos/nurislamtagirov444-wq/hydrac/commits/ssfx-current","omit","no-store","error"],
+            ["https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/"+generated["source"]["revision"]+"/coordination/task-journal.json","omit","no-store","error"]]
+        require(driver.evaluate("return window.__hqSmokeFetches")==expected_requests,
+                "owner refresh did not use two exact public requests")
+        driver.click("#owner-give-task")
+        require(driver.evaluate("return document.querySelector(\'#owner-command\').value")=="" and
+                not visible(driver,"#owner-copy-output"), "owner refresh retained old unsent command")
+        driver.command("/refresh","POST",{})
+        wait_until(lambda:visible(driver,"#owner-view") and "З12" in text(driver,"#owner-current-label"),
+                   message="reload did not restore pinned owner view")
+        driver.click("#owner-technical")
+        require(visible(driver,"#technical-view"), "technical view unavailable after owner reload")
         wait_until(lambda: row_count(driver)==17, message="initial journal rendering failed")
         require(driver.evaluate("return [...document.querySelectorAll('#summary-grid .metric-value')].map(e=>e.innerText)")
                 == ["11/17","1","5","17"], "summary count mismatch")
@@ -209,7 +300,7 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         require("З12" in text(driver, "#task-detail h3"), "active task not selected")
         require(driver.evaluate("return document.documentElement.scrollWidth <= innerWidth"),
                 "desktop horizontal overflow")
-        driver.screenshot(output/"hq-desktop.png", 1440, 900)
+        driver.screenshot(output/"hq-technical.png", 1440, 900)
 
         set_control(driver, "#task-filter", "queued", "change")
         require(row_count(driver)==5, "queued filter count")
@@ -341,7 +432,16 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         require(text(driver, "#source-revision")==generated["source"]["revision"],
                 "offline refresh replaced known snapshot")
         driver.command("/refresh","POST",{})
-        wait_until(lambda: row_count(driver)==17, message="offline reload failed")
+        wait_until(lambda:visible(driver,"#owner-view") and "З12" in text(driver,"#owner-current-label"),
+                   message="offline owner reload failed")
+        require(not visible(driver,"#technical-view"), "offline reload failed to restore owner default")
+        driver.viewport(390, 844, mobile=True)
+        driver.evaluate("scrollTo({top:0,left:0,behavior:\"instant\"})")
+        require(driver.evaluate("return document.documentElement.scrollWidth <= innerWidth"),
+                "owner mobile horizontal overflow")
+        driver.screenshot(output/"hq-mobile.png", 390, 844)
+        driver.click("#owner-technical")
+        wait_until(lambda: row_count(driver)==17, message="offline technical reload failed")
         require(text(driver, "#source-revision")==bundled_revision,
                 "offline fallback is not bundled pinned snapshot")
         require(sample in text(driver, "#draft-history"), "draft did not persist across reload")
@@ -350,11 +450,14 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         driver.evaluate("scrollTo({top:0,left:0,behavior:\"instant\"})")
         require(driver.evaluate("return document.documentElement.scrollWidth <= innerWidth"),
                 "mobile horizontal overflow")
-        driver.screenshot(output/"hq-mobile.png", 390, 844)
 
     print("Z12_HQ_BROWSER " + json.dumps({"tasks":17,"reports":11,"active_task":12,
           "queued":5,"planned_slots":17,"desktop":[1440,900],"mobile":[390,844],
-          "search_filter_selection":True,"local_draft_export_import":True,
+          "owner_simple_default":True,"owner_summary_routing":True,"owner_manual_copy_only":True,
+          "owner_refresh_mocked_public_snapshot":True,"owner_refresh_task":next_task,
+          "owner_refresh_reports":sum(t["reported"] for t in generated["journal"]["tasks"]),
+          "owner_technical_toggle":True,
+          "technical_desktop":[1440,900],"search_filter_selection":True,"local_draft_export_import":True,
           "invalid_snapshot_preserved":True,"inert_markup":True,"stale_export_blocked":True,"stale_structured_rebind_blocked":True,
           "report_acceptance_mismatch_blocked":True,"offline_reload":True,
           "live_provider_calls":False}, sort_keys=True))
