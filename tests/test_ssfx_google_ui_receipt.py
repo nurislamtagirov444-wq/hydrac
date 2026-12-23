@@ -3,12 +3,14 @@ from dataclasses import FrozenInstanceError, asdict, replace
 import hashlib
 import unittest
 
-from ssfx.google_ui_receipt import validate_ui_preflight, inspect_ui_observation
+from ssfx.google_ui_receipt import (
+    UIObservationReceipt, validate_ui_preflight, inspect_ui_observation,
+)
 
 NONCE = "a" * 32
 OTHER_NONCE = "b" * 32
 NONCE_DIGEST = hashlib.sha256(NONCE.encode("ascii")).hexdigest()
-PAYLOAD_DIGEST = hashlib.sha256(b"synthetic prompt with nonce").hexdigest()
+PAYLOAD_DIGEST = hashlib.sha256(("synthetic prompt " + NONCE).encode("ascii")).hexdigest()
 
 
 def preflight(**changes):
@@ -42,6 +44,8 @@ class UIObservationTests(unittest.TestCase):
         self.assertFalse(receipt.model_identity_attested)
         self.assertFalse(receipt.applied_effort_verified)
         self.assertFalse(receipt.additional_cost_verified)
+        self.assertFalse(receipt.payload_binding_verified)
+        self.assertFalse(receipt.verified_live)
         self.assertFalse(receipt.retry_allowed)
 
     def test_high_selection_is_distinct_from_xhigh(self):
@@ -52,6 +56,7 @@ class UIObservationTests(unittest.TestCase):
                        dict(observed_effort_label="XHigh"),
                        dict(observed_model="Gemini Neon"),
                        dict(requested_model="neon"),
+                       dict(requested_model="neon", observed_model="neon"),
                        dict(requested_effort="HIGH")):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preflight(**change)
@@ -83,6 +88,10 @@ class UIObservationTests(unittest.TestCase):
                  (True, OTHER_NONCE, "nonce_mismatch"),
                  (True, None, "nonce_mismatch"),
                  (True, NONCE.upper(), "nonce_mismatch"),
+                 (True, 123, "nonce_mismatch"),
+                 (True, b"a" * 32, "nonce_mismatch"),
+                 (True, "a" * 31, "nonce_mismatch"),
+                 (True, "a" * 33, "nonce_mismatch"),
                  ("true", NONCE, "invalid_response_observation"))
         for present, nonce, reason in cases:
             with self.subTest(reason=reason, nonce=nonce):
@@ -102,6 +111,32 @@ class UIObservationTests(unittest.TestCase):
         self.assertFalse(receipt.retry_allowed)
         self.assertIsNone(receipt.nonce_match)
 
+    def test_invalid_outcomes_are_unknown_not_retryable(self):
+        for outcome in ("ok", "timeout", None, True, 1):
+            with self.subTest(outcome=outcome):
+                receipt = inspect_ui_observation(preflight(), outcome=outcome,
+                                                 response_present=True,
+                                                 observed_nonce=NONCE)
+                self.assertEqual(receipt.state, "unknown")
+                self.assertEqual(receipt.reason, "invalid_outcome")
+                self.assertIsNone(receipt.nonce_match)
+                self.assertFalse(receipt.retry_allowed)
+
+    def test_inconsistent_receipt_state_cannot_be_constructed_or_replaced(self):
+        plan = preflight()
+        receipt = inspect_ui_observation(plan, outcome="received",
+                                         response_present=True, observed_nonce=NONCE)
+        for change in (dict(state="unknown"), dict(response_present=False),
+                       dict(nonce_match=False), dict(nonce_match=1),
+                       dict(reason="nonce_mismatch")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                replace(receipt, **change)
+        with self.assertRaises(ValueError):
+            UIObservationReceipt(plan, "received_ui_observed",
+                                 "ui_response_observed", True, False)
+        with self.assertRaises(ValueError):
+            UIObservationReceipt(plan, "unknown", "response_missing", True, None)
+
     def test_digest_binding_and_evidence_flags_are_not_promoted(self):
         other = preflight(expected_nonce_sha256=hashlib.sha256(
             OTHER_NONCE.encode("ascii")).hexdigest())
@@ -115,8 +150,17 @@ class UIObservationTests(unittest.TestCase):
         self.assertIn(PAYLOAD_DIGEST, serialized)
         with self.assertRaises(FrozenInstanceError):
             receipt.runtime_model = "gemini-4-neon"
-        with self.assertRaises(ValueError):
-            replace(receipt, applied_effort_verified=True)
+        forbidden = dict(runtime_model="gemini-4-neon", runtime_effort="xhigh",
+                         model_identity_attested=True, applied_effort_verified=True,
+                         additional_cost_verified=True, payload_binding_verified=True,
+                         verified_live=True, retry_allowed=True, evidence_kind="provider")
+        for key, value in forbidden.items():
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                replace(receipt, **{key: value})
+            with self.subTest(constructor_field=key), self.assertRaises(TypeError):
+                UIObservationReceipt(receipt.config, receipt.state, receipt.reason,
+                                     receipt.response_present, receipt.nonce_match,
+                                     **{key: value})
         with self.assertRaises(ValueError):
             replace(receipt.config, observed_model="unverified_alias")
 
