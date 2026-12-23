@@ -313,8 +313,13 @@ class RelayStore:
 
     # A continuity row refines exactly one existing strict logical delivery.
     # Trusted host inputs: authenticated principal keys, active journal, fresh
-    # authority/plan and the policy-assigned pool (never an agent-selected pool),
-    # and a nondecreasing clock. No method authenticates or dispatches remotely.
+    # authority/plan and the host's fixed, authoritative shared budget group
+    # (never an agent-selected or invented pool), and a nondecreasing clock.
+    # Local pool accounting is not provider quota or execution authorization.
+    # No method authenticates or dispatches remotely.
+    # Legacy-only claims have no path/principal/pool metadata. A trusted host
+    # must fence unmanaged execution sharing these resources before enabling
+    # continuity; this is not cross-API resource accounting or dispatch authority.
     @staticmethod
     def _continuity_schema(db):
         db.execute("""CREATE TABLE IF NOT EXISTS cx_pool(
@@ -392,6 +397,9 @@ class RelayStore:
         A new lease may rebind the plan only on the same never-armed intent/pool.
         At arm its budget is charged once, conservatively even on nonexecution.
         Capacity is the pool's count of unresolved operations, not a head count.
+        Strict observation proves delivery, not completion; observed work retains
+        its holds until an independently verified completion integration exists.
+        This version has no completion-based release API.
         """
         from .coordination import within
         self._cx_coordinator(trusted_source)
@@ -445,8 +453,7 @@ class RelayStore:
                    "continuity_history_capacity")
             # All checks and updates run under the same BEGIN IMMEDIATE. Never
             # consult an externally reconstructed 'active rows' list for exclusion.
-            active = list(db.execute("""SELECT h.* FROM cx_hold h JOIN ssfx_relay_deliveries d
-                ON d.operation=h.op WHERE h.released IS NULL AND d.state!='observed'"""))
+            active = list(db.execute("SELECT * FROM cx_hold WHERE released IS NULL"))
             for h in active:
                 _check(not any(within(p,q) or within(q,p) for p in paths
                                for q in json.loads(h["paths"])), "continuity_path_conflict")
@@ -578,6 +585,6 @@ class RelayStore:
                     "plan_digest": row["plan_sha"], "authority_revision": row["authority"],
                     "state": state, "reason": reason, "reserved_at": row["reserved"],
                     "expires_at": row["expires"], "checkpoint_at": row["updated"],
-                    "holds_resources": state not in {"released","observed"},
+                    "holds_resources": state != "released",
                     "attempt_consumed": bool(row["armed"]), "retry_allowed": False,
                     "dispatch_authorized": False, "verified_live": False}
