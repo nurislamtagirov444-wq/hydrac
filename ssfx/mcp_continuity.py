@@ -1,7 +1,7 @@
 """Local read-only MCP compatibility profile; one serial session per trusted host.
 
-Narrow 2025-11-25 initialization-based profile; 2026-07-28 stateless protocol
-is unsupported. No runner, socket, file access, provider, credentials or remote
+Separate narrow 2025-11-25 initialization-based and 2026-07-28 stateless
+profiles. The host chooses the profile explicitly; no automatic downgrade. No runner, socket, file access, provider, credentials or remote
 connection. Caller owns framing, client authentication, authorization, snapshot
 provenance and loader runtime bounds. Never share sessions between principals.
 Official references checked 2026-12-23:
@@ -199,6 +199,13 @@ class ContinuityMCP:
                     self._seen.add(rid)
                 _check(msg.keys() <= {"jsonrpc", "method", "id", "params"}, -32600)
                 method, p = msg["method"], _params(msg)
+                # The host-selected legacy lane must not interpret a modern
+                # request under old session semantics.
+                raw_meta = msg.get("params", {}).get("_meta", {})
+                _check(not any(k in raw_meta for k in (
+                    "io.modelcontextprotocol/protocolVersion",
+                    "io.modelcontextprotocol/clientCapabilities",
+                )))
                 if notice:
                     if method == "notifications/initialized" and self._phase == "announced" and not p:
                         self._phase = "ready"
@@ -244,3 +251,100 @@ class ContinuityMCP:
                     "text": "Authorized snapshot unavailable or invalid; status UNKNOWN."}]}
         return {"isError": False, "structuredContent": value,
                 "content": [{"type": "text", "text": _encoded(value).decode("ascii")}]}
+
+
+# Modern mode is deliberately separate from ContinuityMCP. It shares only the
+# bounded parsing primitives and sanitized projection, not legacy session state.
+MODERN_PROTOCOL_VERSION = "2026-07-28"
+_MODERN_PREFIX = "io.modelcontextprotocol/"
+_VERSION_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
+
+
+def _modern_version_error(rid, requested):
+    return _encoded({"jsonrpc": "2.0", "id": rid, "error": {
+        "code": -32022, "message": "Unsupported protocol version",
+        "data": {"supported": [MODERN_PROTOCOL_VERSION], "requested": requested},
+    }})
+
+
+def _modern_result(rid, result):
+    result = dict(result, resultType="complete", _meta={
+        _MODERN_PREFIX + "serverInfo": {"name": "ssfx-continuity", "version": "1.1"},
+    })
+    wire = _encoded({"jsonrpc": "2.0", "id": rid, "result": result})
+    return wire if len(wire) <= MAX_FRAME else _error(rid, -32603)
+
+
+class ModernContinuityMCP:
+    """Pure stateless 2026-07-28 subset; host supplies permission per invocation.
+
+    The host must authenticate and authorize the request, provide the exact
+    scoped snapshot loader, and impose transport/concurrency/time limits.
+    Client metadata never establishes identity or permissions. RPC IDs only
+    correlate this exchange: no global ID cache crosses independent callers.
+    There is no shared session, persistent state, or automatic retry.
+    """
+
+    def handle(self, frame, *, snapshot_loader=None, authorized=False):
+        if type(frame) is not bytes or not 0 < len(frame) <= MAX_FRAME:
+            return _error(None, -32600)
+        try:
+            msg = json.loads(frame.decode("utf-8"), object_pairs_hook=_pairs,
+                             parse_constant=_reject_constant, parse_float=_finite)
+        except _Fault as error:
+            return _error(None, error.code)
+        except (ValueError, RecursionError, UnicodeError, OverflowError):
+            return _error(None, -32700)
+        if (type(msg) is not dict or msg.get("jsonrpc") != "2.0"
+                or type(msg.get("method")) is not str or not msg["method"]):
+            return _error(None, -32600)
+        if "id" not in msg:
+            return None  # No notification can read or mutate anything.
+        rid = msg["id"]
+        if not _id_ok(rid):
+            return _error(None, -32600)
+        try:
+            _check(msg.keys() <= {"jsonrpc", "method", "id", "params"}, -32600)
+            raw = msg.get("params")
+            _check(type(raw) is dict and type(raw.get("_meta")) is dict)
+            meta = raw["_meta"]
+            version = meta.get(_MODERN_PREFIX + "protocolVersion")
+            _check(type(version) is str and _VERSION_DATE.fullmatch(version) is not None
+                   and type(meta.get(_MODERN_PREFIX + "clientCapabilities")) is dict)
+            if version != MODERN_PROTOCOL_VERSION:
+                return _modern_version_error(rid, version)
+            info = meta.get(_MODERN_PREFIX + "clientInfo")
+            if _MODERN_PREFIX + "clientInfo" in meta:
+                _check(type(info) is dict and all(type(info.get(k)) is str and
+                      0 < len(info[k]) <= 256 for k in ("name", "version")))
+            p = _params(msg)
+            method = msg["method"]
+            allowed = authorized is True and callable(snapshot_loader)
+            cache = {"ttlMs": 0, "cacheScope": "private"}
+            if method == "server/discover":
+                _check(not p)
+                result = {"supportedVersions": [MODERN_PROTOCOL_VERSION],
+                          "capabilities": {"tools": {}}, **cache}
+            elif method == "tools/list":
+                _check(not p)  # There is only one page; no cursor is issued.
+                result = {"tools": [_descriptor()] if allowed else [], **cache}
+            elif method == "tools/call":
+                _check(allowed, -32002)
+                _check("name" in p and p.keys() <= {"name", "arguments"} and
+                       p["name"] == _TOOL_NAME and
+                       type(p.get("arguments", {})) is dict and not p.get("arguments"))
+                try:
+                    value = _summary(snapshot_loader())
+                except Exception:
+                    result = {"isError": True, "content": [{"type": "text",
+                              "text": "Authorized snapshot unavailable or invalid; status UNKNOWN."}]}
+                else:
+                    result = {"isError": False, "structuredContent": value,
+                              "content": [{"type": "text", "text": _encoded(value).decode("ascii")}]}
+            else:
+                raise _Fault(-32601)
+            return _modern_result(rid, result)
+        except _Fault as error:
+            return _error(rid, error.code)
+        except Exception:
+            return _error(rid, -32603)

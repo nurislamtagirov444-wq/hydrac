@@ -2,7 +2,10 @@
 import json
 import unittest
 
-from ssfx.mcp_continuity import ContinuityMCP, MAX_FRAME, MAX_IDS, PROTOCOL_VERSION
+from ssfx.mcp_continuity import (
+    ContinuityMCP, MAX_FRAME, MAX_IDS, PROTOCOL_VERSION,
+    ModernContinuityMCP, MODERN_PROTOCOL_VERSION,
+)
 
 
 REV = "a" * 40
@@ -273,6 +276,118 @@ class MCPContinuityTests(unittest.TestCase):
              "params": {"name": "continuity_status", "arguments": {}}},
         ):
             self.assertIsNone(self.session.handle(encode(obj)))
+        self.assertEqual(self.loads, 0)
+
+
+PREFIX = "io.modelcontextprotocol/"
+
+
+class ModernContinuityTests(unittest.TestCase):
+    def setUp(self):
+        self.handler = ModernContinuityMCP()
+        self.snapshot = fixture()
+        self.loads = 0
+
+    def load(self):
+        self.loads += 1
+        return self.snapshot
+
+    def frame(self, method="tools/call", *, version=MODERN_PROTOCOL_VERSION,
+              capabilities=None, include_caps=True, extra=None, ident=1):
+        meta = {PREFIX + "protocolVersion": version}
+        if include_caps:
+            meta[PREFIX + "clientCapabilities"] = {} if capabilities is None else capabilities
+        params = {"_meta": meta}
+        if method == "tools/call":
+            params.update(name="continuity_status", arguments={})
+        if extra is not None:
+            params.update(extra)
+        return encode({"jsonrpc": "2.0", "id": ident, "method": method, "params": params})
+
+    def reply(self, frame, *, allowed=True):
+        raw = self.handler.handle(frame, snapshot_loader=self.load, authorized=allowed)
+        self.assertIsInstance(raw, bytes)
+        self.assertLessEqual(len(raw), MAX_FRAME)
+        result = json.loads(raw)
+        self.assertEqual(result["jsonrpc"], "2.0")
+        self.assertNotEqual("result" in result, "error" in result)
+        return result
+
+    def test_discover_and_list_match_modern_wire(self):
+        d = self.reply(self.frame("server/discover"))["result"]
+        self.assertEqual(d["supportedVersions"], [MODERN_PROTOCOL_VERSION])
+        self.assertEqual(d["capabilities"], {"tools": {}})
+        self.assertEqual(d["resultType"], "complete")
+        self.assertEqual(d["ttlMs"], 0)
+        self.assertEqual(d["cacheScope"], "private")
+        self.assertIn(PREFIX + "serverInfo", d["_meta"])
+        listing = self.reply(self.frame("tools/list"))["result"]
+        self.assertEqual([x["name"] for x in listing["tools"]], ["continuity_status"])
+        self.assertEqual(listing["resultType"], "complete")
+        self.assertEqual(listing["cacheScope"], "private")
+        self.assertEqual(listing["ttlMs"], 0)
+        self.assertEqual(self.loads, 0)
+
+    def test_direct_call_stateless_and_sanitized(self):
+        result = self.reply(self.frame())["result"]
+        self.assertEqual(result["resultType"], "complete")
+        self.assertFalse(result["isError"])
+        s = result["structuredContent"]
+        self.assertEqual(s["source_revision"], REV)
+        self.assertEqual(s["live_status"], "UNKNOWN")
+        self.assertEqual(json.loads(result["content"][0]["text"]), s)
+        self.assertNotIn(TITLE, json.dumps(result))
+        self.assertNotIn(REF, json.dumps(result))
+        self.assertFalse(s["dispatch"])
+        self.assertFalse(s["authority_granted"])
+        self.assertFalse(s["retry_allowed"])
+        # Metadata and authorization must be fresh per call; same ID may belong
+        # to another independent exchange and is not a global session key.
+        self.assertEqual(self.reply(self.frame(), allowed=False)["error"]["code"], -32002)
+        self.assertEqual(self.loads, 1)
+        self.assertIn("result", self.reply(self.frame()))
+        self.assertEqual(self.loads, 2)
+
+    def test_missing_and_wrong_version_are_explicit(self):
+        self.assertEqual(self.reply(self.frame(include_caps=False))["error"]["code"], -32602)
+        self.assertEqual(self.reply(self.frame(capabilities=[]))["error"]["code"], -32602)
+        missing = encode({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        self.assertEqual(self.reply(missing)["error"]["code"], -32602)
+        e = self.reply(self.frame(version=PROTOCOL_VERSION))["error"]
+        self.assertEqual(e["code"], -32022)
+        self.assertEqual(e["data"], {"requested": PROTOCOL_VERSION,
+                                     "supported": [MODERN_PROTOCOL_VERSION]})
+        self.assertEqual(self.loads, 0)
+
+    def test_unauthorized_list_empty_and_client_metadata_no_authority(self):
+        self.assertEqual(self.reply(self.frame("tools/list"), allowed=False)["result"]["tools"], [])
+        meta = {PREFIX + "protocolVersion": MODERN_PROTOCOL_VERSION,
+                PREFIX + "clientCapabilities": {}, "authorized": True}
+        frame = self.frame(extra={"_meta": meta})
+        self.assertEqual(self.reply(frame, allowed=False)["error"]["code"], -32002)
+        self.assertEqual(self.reply(self.frame(extra={"arguments": {"path": "fixture"}}))["error"]["code"],
+                         -32602)
+        self.assertEqual(self.loads, 0)
+
+    def test_cross_era_isolation(self):
+        self.assertEqual(self.reply(self.frame("initialize"))["error"]["code"], -32601)
+        self.assertEqual(self.reply(self.frame("ping"))["error"]["code"], -32601)
+        legacy = ContinuityMCP(self.load, authorized=True)
+        init = encode({"jsonrpc": "2.0", "id": 20, "method": "initialize",
+                       "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                                  "clientInfo": {"name": "fixture", "version": "1"}}})
+        self.assertIn("result", json.loads(legacy.handle(init)))
+        self.assertIsNone(legacy.handle(encode({"jsonrpc": "2.0",
+                                                "method": "notifications/initialized"})))
+        self.assertEqual(json.loads(legacy.handle(self.frame()))["error"]["code"], -32602)
+        self.assertEqual(self.loads, 0)
+
+    def test_modern_bounds_and_notifications(self):
+        self.assertIn("error", self.reply(b"x" * (MAX_FRAME + 1)))
+        self.assertIn("error", self.reply(b'{"jsonrpc":"2.0","id":1,"id":2,"method":"tools/call"}'))
+        notice = json.loads(self.frame())
+        del notice["id"]
+        self.assertIsNone(self.handler.handle(encode(notice), snapshot_loader=self.load, authorized=True))
         self.assertEqual(self.loads, 0)
 
 
