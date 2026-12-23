@@ -45,6 +45,24 @@ _WRITE_REF = re.compile(
     re.ASCII,
 )
 
+# Conservative shape checks on exported labels/links. Deliberately reject
+# common prefixes even on synthetic strings; this is not secret discovery.
+_CREDENTIAL_PREFIX = re.compile(
+    r"gh[pousr]_|github_pat_|"
+    r"(?:^|[^A-Za-z0-9])(?:sk-|glpat-|xox[baprs]-|hf_|npm_|pypi-|lin_api_|"
+    r"(?:sk|rk|pk)_(?:live|test)_)|"
+    r"(?:^|[^A-Za-z0-9])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",
+    re.ASCII | re.IGNORECASE,
+)
+_CREDENTIAL_CASE = re.compile(
+    r"(?:AKIA|ASIA)[A-Z0-9]{8,}|AIza[A-Za-z0-9_-]{8,}", re.ASCII,
+)
+
+
+def _credential_like(value):
+    return bool(PRIV.search(value) or _CREDENTIAL_PREFIX.search(value)
+                or _CREDENTIAL_CASE.search(value))
+
 
 def _require(condition, code):
     if not condition:
@@ -79,7 +97,7 @@ def _repo_ref(value):
 def _ref_allowed(source, value):
     if source == "none":
         return value is None
-    if type(value) is not str:
+    if type(value) is not str or _credential_like(value):
         return False
     if value.startswith("obs."):
         return _matches(ID, value, 96) and _matches(ID, value[4:], 92)
@@ -100,6 +118,8 @@ def project_inventory(records, *, base_sha, trusted_now):
 
         _require(_matches(ID, row["connector"], 96), "invalid_connector")
         _require(_matches(ID, row["capability"], 96), "invalid_capability")
+        _require(not _credential_like(row["connector"])
+                 and not _credential_like(row["capability"]), "credential_shaped_label")
         action, scope = row["action"], row["scope"]
         source, status, ref = row["source"], row["status"], row["evidence_ref"]
         _require(_member(action, ACTIONS), "invalid_action")
