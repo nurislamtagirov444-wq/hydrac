@@ -109,6 +109,7 @@ class Z17EvidenceTests(unittest.TestCase):
             with self.subTest(number=row["number"]):
                 self.assertIs(type(row["evidence"]), list)
                 self.assertTrue(row["evidence"])
+                self.assertIn("source", {i["kind"] for i in row["evidence"]})
                 for group in (row["evidence"], row["visual"]):
                     self.assertIs(type(group), list)
                     urls = []
