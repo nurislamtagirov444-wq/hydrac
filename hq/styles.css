@@ -160,3 +160,50 @@ footer { margin-top: 38px; padding: 18px 0 0; border-top: 1px solid var(--line);
   .top-actions .button { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* Default owner view, independent of technical navigation. */
+[hidden] { display: none !important; }
+.owner-view { margin: 0 auto; max-width: 930px; padding: 28px clamp(16px,4vw,36px) 34px; }
+.owner-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.owner-header .brand { margin: 0; }
+.owner-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.owner-source { color: var(--amber); font-size: .79rem; overflow-wrap: anywhere; max-width: 250px; }
+.owner-intro { margin: 34px 0 23px; }
+.owner-intro .eyebrow { color: var(--accent); margin: 0 0 8px; }
+.owner-intro p:last-child { color: var(--muted); font-size: 1.05rem; margin-bottom: 0; }
+.owner-current { display: flex; align-items: center; gap: 14px; background: #152c32; border: 1px solid #3b6a6b; border-radius: 14px; padding: 15px 20px; margin-bottom: 18px; }
+.owner-current-icon { color: var(--accent); font-size: 1.65rem; }
+.owner-current small { color: var(--muted); display: block; font-size: .8rem; }
+.owner-current strong { display: block; color: var(--text); font-size: 1.08rem; overflow-wrap: anywhere; }
+.owner-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; overflow: visible; padding: 0; }
+.owner-actions .owner-action { display: flex; align-items: center; justify-content: flex-start; gap: 14px; background: var(--panel); border: 1px solid var(--line); color: var(--text); min-width: 0; min-height: 100px; padding: 16px; border-radius: 15px; font-size: 1rem; text-decoration: none; white-space: normal; box-shadow: var(--shadow); }
+.owner-actions .owner-action > span:nth-child(2) { width: auto; min-width: 0; flex: 1; text-align: left; color: inherit; }
+.owner-action strong { display: block; font-size: 1.13rem; line-height: 1.2; }
+.owner-action small { display: block; color: var(--muted); font-size: .83rem; font-weight: 450; margin-top: 5px; }
+.owner-actions .owner-primary { background: #143937; border-color: #4a9287; }
+.owner-actions .owner-action:hover, .owner-actions .owner-action:focus-visible { background: #25364a; border-color: var(--accent); }
+.owner-actions .owner-action[aria-current="true"], .owner-actions .owner-action[aria-pressed="true"], .owner-actions .owner-action.active { background: #173a38; border-color: var(--accent); }
+.owner-actions .owner-icon { display: flex; flex: 0 0 44px; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: #21354a; color: var(--accent); font-size: 1.5rem; }
+.owner-actions .owner-arrow { margin-left: auto; font-size: 1.6rem; color: var(--muted); }
+.owner-content { margin-top: 20px; background: var(--panel-alt); border: 1px solid var(--line); padding: 20px; border-radius: 15px; overflow-wrap: anywhere; }
+.owner-content:empty { display: none; }
+.owner-content h2, .owner-content h3 { margin: 0 0 12px; }
+.owner-content .card { margin-top: 10px; }
+.owner-content textarea { min-height: 120px; }
+.owner-content button { margin: 8px 0; }
+.owner-content ul { padding-left: 20px; }
+.owner-content a { overflow-wrap: anywhere; }
+.owner-note { color: var(--muted); font-size: .85rem; margin: 22px 0 0; }
+@media (max-width: 600px) {
+  .owner-view { padding: 14px 14px 24px; }
+  .owner-header { flex-wrap: wrap; gap: 10px; padding-bottom: 13px; }
+  .owner-header-actions { justify-content: flex-start; }
+  .owner-intro { margin: 24px 0 17px; }
+  .owner-current { padding: 12px 14px; margin-bottom: 13px; }
+  .owner-actions { grid-template-columns: 1fr; gap: 9px; }
+  .owner-actions .owner-action { min-height: 70px; padding: 11px 13px; gap: 11px; }
+  .owner-action strong { font-size: 1.08rem; }
+  .owner-action small { font-size: .78rem; margin-top: 3px; }
+  .owner-actions .owner-icon { flex-basis: 38px; width: 38px; height: 38px; font-size: 1.25rem; }
+  .owner-content { padding: 14px; }
+}
