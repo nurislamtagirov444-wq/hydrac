@@ -4,7 +4,7 @@ import copy
 import json
 import unittest
 
-from ssfx.coordination_round import RoundError, validate_ack, validate_manifest
+from ssfx.coordination_round import RoundError, parse_document, validate_ack, validate_manifest
 
 
 # Independent fixture transcribed from the published work-base manifest.
@@ -144,9 +144,20 @@ class ManifestTests(unittest.TestCase):
                 self.assert_rejected(data)
 
 
+class JsonTests(unittest.TestCase):
+    def test_strict_json_rejects_nonfinite_literals_and_numeric_overflow(self):
+        for raw in ('1e309', '-1e309', '{"value": 1e309}',
+                    '[NaN]', '{"value": Infinity}', '-Infinity'):
+            with self.subTest(raw=raw):
+                with self.assertRaises(RoundError):
+                    parse_document(raw)
+        self.assertEqual(parse_document('{"value": 1e308}'), {"value": 1e308})
+
+
 def receipt():
     return {
-        "id": "receipt-01", "event": EVENT, "challenge": "challenge-01", "base": SOURCE,
+        "id": "receipt-01", "event": EVENT, "challenge": "challenge-01",
+        "base": SOURCE, "work_base": WORK,
         "participant": "D2", "mailbox": 3, "reply_pr": 4, "outcome": "ack",
     }
 
@@ -154,8 +165,10 @@ def receipt():
 def expectation():
     # Trusted observations and bindings originate outside the untrusted receipt.
     return {
-        "expected_base": SOURCE, "expected_event": EVENT, "expected_challenge": "challenge-01",
-        "participant": "D2", "observed_project": PROJECT, "observed_pr": 4, "deadline": 101, "now": 100, "seen": {},
+        "expected_base": SOURCE, "expected_work_base": WORK, "expected_event": EVENT,
+        "expected_challenge": "challenge-01", "participant": "D2",
+        "observed_project": PROJECT, "observed_pr": 4, "deadline": 101, "now": 100,
+        "seen": {}, "prior_outcome": "pending",
     }
 
 
@@ -177,6 +190,8 @@ class AckTests(unittest.TestCase):
         second = validate_ack(data, dict(reversed(list(ack.items()))), **args)
         self.assertEqual((data, ack, args), before)
         self.assertEqual(first["status"], "correlated")
+        self.assertEqual(first["base"], SOURCE)
+        self.assertEqual(first["work_base"], WORK)
         self.assertEqual(first["receipt_id"], ack["id"])
         self.assertRegex(first["fingerprint"], r"^[0-9a-f]{64}$")
         self.assertEqual(first["fingerprint"], second["fingerprint"])
@@ -200,7 +215,8 @@ class AckTests(unittest.TestCase):
 
     def test_reject_wrong_event_challenge_base_participant_inbox_reply_and_unknown_outcome(self):
         for key, bad in (("event", "older-event"), ("challenge", "older-challenge"),
-                         ("base", WORK), ("participant", "D3"), ("mailbox", 2),
+                         ("base", WORK), ("work_base", SOURCE),
+                         ("participant", "D3"), ("mailbox", 2),
                          ("reply_pr", 3), ("reply_pr", True), ("outcome", "dispatched")):
             with self.subTest(key=key, bad=bad):
                 self.rejected(dict(receipt(), **{key: bad}), expectation())
@@ -252,6 +268,31 @@ class AckTests(unittest.TestCase):
                 self.assertEqual(result["status"], "hold")
                 self.assertTrue(result["reason"])
                 self.assert_passive(result)
+
+    def test_explicit_caller_lifecycle_state_is_required(self):
+        args = expectation()
+        del args["prior_outcome"]
+        with self.assertRaises((RoundError, TypeError)):
+            validate_ack(manifest(), receipt(), **args)
+        self.rejected(receipt(), dict(expectation(), prior_outcome="correlated"))
+        self.rejected(receipt(), dict(expectation(), prior_outcome=None))
+
+    def test_strict_ack_requires_independent_source_and_work_base_bindings(self):
+        # Source-only historical data remains valid manifest metadata, not a strict ACK.
+        validate_manifest(manifest(), expected_base=SOURCE)
+        ack = receipt()
+        del ack["work_base"]
+        self.rejected(ack, expectation())
+        args = expectation()
+        del args["expected_work_base"]
+        with self.assertRaises((RoundError, TypeError)):
+            validate_ack(manifest(), receipt(), **args)
+        wrong = "0" * 40
+        self.rejected(dict(receipt(), work_base=wrong), expectation())
+        self.rejected(dict(receipt(), work_base=wrong),
+                      dict(expectation(), expected_work_base=wrong))
+        self.rejected(dict(receipt(), base=WORK, work_base=SOURCE),
+                      dict(expectation(), expected_base=WORK, expected_work_base=SOURCE))
 
     def test_invalid_time_or_registry_never_correlates(self):
         for key, bad in (("now", True), ("now", float("nan")), ("deadline", float("inf")),
