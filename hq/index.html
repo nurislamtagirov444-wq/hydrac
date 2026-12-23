@@ -13,7 +13,39 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">К основному содержимому</a>
+  <a class="skip-link" href="#owner-view">К основному содержимому</a>
+  <main id="owner-view" class="owner-view">
+    <header class="owner-header">
+      <a class="brand" href="#owner-view" aria-label="Multibrain HQ, главная">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Multibrain <strong>HQ</strong><small>Ваш штаб</small></span>
+      </a>
+      <div class="owner-header-actions"><span class="owner-source" id="owner-source-label">Снимок журнала</span><button id="owner-refresh" type="button" class="button secondary">↻ Обновить снимок</button></div>
+    </header>
+    <div class="owner-intro">
+      <p class="eyebrow">Рабочее пространство</p>
+      <h1>Управление задачами</h1>
+      <p>Выберите, что хотите сделать или узнать.</p>
+    </div>
+    <div class="owner-current">
+      <span class="owner-current-icon" aria-hidden="true">◷</span>
+      <div><small>Сейчас по журналу</small><strong id="owner-current-label">Ожидание данных</strong></div>
+    </div>
+    <nav class="owner-actions" aria-label="Основные действия">
+      <a id="owner-give-task" class="owner-action owner-primary" href="#commands"><span class="owner-icon" aria-hidden="true">+</span><span><strong>Дать задание</strong><small>Подготовить и скопировать в чат</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
+      <a id="owner-active" class="owner-action" href="#tasks"><span class="owner-icon" aria-hidden="true">◷</span><span><strong>Сейчас делается</strong><small>Текущая задача и очередь</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
+      <a id="owner-completed" class="owner-action" href="#tasks"><span class="owner-icon" aria-hidden="true">✓</span><span><strong>Готовые работы</strong><small>Результаты и статус приёмки</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
+      <a id="owner-problems" class="owner-action" href="#health"><span class="owner-icon" aria-hidden="true">!</span><span><strong>Проблемы</strong><small>Что ещё не подтверждено</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
+      <a id="owner-reports" class="owner-action" href="#tasks"><span class="owner-icon" aria-hidden="true">▤</span><span><strong>Отчёты</strong><small>Итоги с доказательствами</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
+      <a id="owner-technical" class="owner-action" href="#overview"><span class="owner-icon" aria-hidden="true">⚙</span><span><strong>Техническая панель</strong><small>Полный журнал, команда и системы</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
+    </nav>
+    <div id="owner-notification" class="notice" role="status" aria-live="polite"></div>
+    <section id="owner-content" class="owner-content" aria-label="Выбранное действие"></section>
+    <p class="owner-note">Данные из сохранённого журнала, не прямое наблюдение. Задания отправляются вами через чат.</p>
+    <noscript><p class="notice">Для кнопок и загрузки журнала включите JavaScript.</p></noscript>
+  </main>
+
+  <div id="technical-view" hidden>
   <aside class="sidebar" aria-label="Навигация штаба">
     <a class="brand" href="#overview" aria-label="Multibrain HQ, обзор">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -37,7 +69,7 @@
 
   <main id="main">
     <header class="topbar">
-      <div class="breadcrumbs">Рабочее пространство <span aria-hidden="true">/</span> <b>Штаб</b></div>
+      <div class="breadcrumbs"><a href="#owner-view" id="owner-back" class="button secondary">← На главную</a> <span aria-hidden="true">/</span> <b>Штаб</b></div>
       <div class="top-actions">
         <span class="badge" id="offline-badge">Локальный снимок</span>
         <button id="refresh-btn" type="button" class="button secondary">↻ Обновить снимок</button>
@@ -147,5 +179,6 @@
     <footer><span>Multibrain HQ · SS-FX-SK</span><span>Офлайн-панель · без подтверждения текущего состояния внешних участников</span></footer>
     <noscript><p class="notice">Для просмотра журнала и локальных черновиков требуется JavaScript.</p></noscript>
   </main>
+  </div>
 </body>
 </html>
