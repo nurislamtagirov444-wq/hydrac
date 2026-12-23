@@ -139,7 +139,7 @@ class StrictDispatchTruthTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.q = GoogleQueue(Path(self.temp.name) / "z7.sqlite")
-        self.route = {"provider": "google-ai-studio", "account": "fixture1",
+        self.route = {"provider": "google_fixture", "account": "fixture1",
                       "model": MODEL, "effort": "xhigh"}
         self.capabilities = {**self.route, "catalog_revision": "rev1"}
         self.q.configure("fixture1", requests_per_minute=5, max_inflight=1,
