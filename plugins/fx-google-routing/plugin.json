@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fx-google-routing",
+  "version": "0.1.0",
+  "description": "Offline-first routing and evidence for authorized Google AI, with official read-only Gemini documentation.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "ФХ: маршруты Google",
+        "shortDescription": "Проверка маршрута Google"
+      }
+    }
+  }
+}

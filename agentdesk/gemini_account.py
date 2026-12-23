@@ -13,6 +13,16 @@ LEVELS = {
     'gemini-3.1-flash-lite': ('minimal',*BASE), 'gemini-3-flash-preview': ('minimal',*BASE),
     'gemini-3-pro-preview': ('low','high'),
 }
+# Model capabilities are not free-tier entitlements. In the 2026-12-23 pricing
+# table, Neon has no free-tier text input/output. Never send on this backend.
+NO_FREE_TEXT = frozenset({'gemini-4-neon'})
+
+def _generation_config(effort):
+    cfg = {'maxOutputTokens': 4096}
+    if effort is not None:
+        cfg['thinkingConfig'] = {'thinkingLevel': effort.upper(), 'includeThoughts': False}
+    return cfg
+
 class GeminiError(ValueError): pass
 def require(ok, msg):
     if not ok: raise GeminiError(msg)
@@ -40,22 +50,22 @@ class GoogleUserBackend:
                 name=row.get('name');methods=row.get('supportedGenerationMethods',[])
                 require(isinstance(name,str) and isinstance(methods,list),'Invalid catalog metadata')
                 mid=name.removeprefix('models/')
-                if name=='models/'+mid and M.fullmatch(mid) and 'generateContent' in methods and mid in LEVELS:
+                if name=='models/'+mid and M.fullmatch(mid) and 'generateContent' in methods and mid in LEVELS and mid not in NO_FREE_TEXT:
                     found[mid]=LEVELS[mid]
             token=page.get('nextPageToken','')
             require(isinstance(token,str) and len(token)<=8192 and token not in seen,'Invalid catalog continuation')
             if not token:return dict(sorted(found.items()))
             seen.add(token)
         raise GeminiError('Catalog exceeds pagination limit')
-    def send(self, model, effort, prompt, *, confirmed=False):
+    def send(self, model, effort, prompt, *, confirmed=False, require_exact_version=False):
         require(confirmed is True,'Explicit send required')
         require(isinstance(model,str) and model in LEVELS and (effort is None or effort in LEVELS[model]), 'Unsupported exact model or thinking level')
+        require(type(require_exact_version) is bool, 'Invalid model version policy')
+        require(model not in NO_FREE_TEXT, 'Gemini Neon has no free Developer API text tier; no request sent')
         require(isinstance(prompt,str) and prompt.strip() and len(prompt.encode('utf-8'))<=65536,'Invalid prompt')
         meta=self._req('GET', API+'/'+model)
         require(isinstance(meta,dict) and meta.get('name')=='models/'+model and isinstance(meta.get('supportedGenerationMethods'),list) and 'generateContent' in meta['supportedGenerationMethods'],'Exact model unavailable for generateContent')
-        config={'maxOutputTokens':4096}
-        if effort is not None:config['thinkingConfig']={'thinkingLevel':effort,'includeThoughts':False}
-        body={'contents':[{'role':'user','parts':[{'text':prompt}]}], 'generationConfig':config}
+        body={'contents':[{'role':'user','parts':[{'text':prompt}]}], 'generationConfig':_generation_config(effort)}
         self._billing()
         d=self._req('POST',API+'/'+model+':generateContent',json=body)
         require(isinstance(d,dict), 'Invalid generation response; do not resend')
@@ -64,8 +74,17 @@ class GoogleUserBackend:
         require(isinstance(parts,list),'Missing text answer; do not resend')
         out=''.join(v['text'] for v in parts if isinstance(v,dict) and not v.get('thought',False) and isinstance(v.get('text'),str))
         require(out.strip(),'Empty final text; do not resend')
-        version=d.get('modelVersion');require(version is None or isinstance(version,str),'Malformed model version')
-        return {'text':out,'requested_model':model,'reported_model_version':version,'requested_effort':effort,'effort_attested':False}
+        version = d.get('modelVersion')
+        require(version is None or isinstance(version,str), 'Malformed model version; do not resend')
+        # Treat unknown aliases/revisions as non-matches; never use a substring,
+        # a prompt echo, request body, or token count to verify the response.
+        comparison = 'missing' if not version else ('exact' if version == model else 'different')
+        if require_exact_version:
+            require(comparison == 'exact', 'Provider modelVersion missing or not an exact match; do not resend')
+        return {'text': out, 'requested_model': model, 'reported_model_version': version,
+                'model_version_comparison': comparison,
+                'verification_policy': 'exact_reported_model' if require_exact_version else 'configuration_only',
+                'requested_effort': effort, 'effort_attested': False}
 
 import json as jsonlib
 import os, stat

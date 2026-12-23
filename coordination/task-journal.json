@@ -72,6 +72,28 @@
         "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51349030071"
       ],
       "remaining": "135 tests, 21 modules, Chromium; D2/D3 and live provider/Android acceptance remain separate blockers."
+    },
+    {
+      "number": 7,
+      "title": "Gemini/Google Pro and AI Studio integration",
+      "reported": false,
+      "implementation": "in_progress",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/issues/8"
+      ],
+      "remaining": "Implement verified routing and test; live accounts and applied effort verification remain requirements."
+    },
+    {
+      "number": 8,
+      "title": "Shared management skills, plugins and connectors for Dots",
+      "reported": false,
+      "implementation": "queued",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json"
+      ],
+      "remaining": "Queued by owner. Do not start before Z7 is complete and reported."
     }
   ],
   "separate_projects": [
