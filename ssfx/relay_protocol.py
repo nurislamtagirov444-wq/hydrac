@@ -395,7 +395,10 @@ class RelayStore:
         The trusted coordinator supplies a fresh single-use 64-hex fencing ID.
         Cancellation or pre-arm expiry can release the local lease explicitly.
         A new lease may rebind the plan only on the same never-armed intent/pool.
+        It cannot change the strict recipient, host, operation, nonce, task or
+        any other immutable intent field. No reroute or retry is authorized.
         At arm its budget is charged once, conservatively even on nonexecution.
+        The strict tombstone is permanent after arm, including nonexecution.
         Capacity is the pool's count of unresolved operations, not a head count.
         Strict observation proves delivery, not completion; observed work retains
         its holds until an independently verified completion integration exists.
@@ -557,8 +560,40 @@ class RelayStore:
             db.execute("UPDATE cx_hold SET released=?,updated=? WHERE op=?", (reason,now,operation_id))
             return True
 
+    def checkpoint_continuity(self, operation_id, *, trusted_source, lease_id, now):
+        """Persist the coordinator's current lease clock high-water, not a permit.
+
+        The trusted host must serialize time observations with checkpointing
+        before relying on an expiry as authoritative, and supply a monotonic
+        clock across recovery. A projected future time is not a durable fence.
+        Checkpointing does not renew, release, or arm the lease.
+        """
+        self._cx_coordinator(trusted_source)
+        _check(type(operation_id) is str and DELIVERY.fullmatch(operation_id),
+               "continuity_invalid_operation")
+        self._cx_time(now)
+        lease = self._cx_lease_digest(lease_id)
+        with self._tx(write=True) as db:
+            self._check_manifest(db)
+            db.row_factory = sqlite3.Row
+            row = self._cx_row(db, operation_id)
+            _check(row is not None, "continuity_not_reserved")
+            _check(row["claim_source"] == trusted_source, "continuity_not_authorized")
+            _check(row["lease"] == lease, "continuity_lease_mismatch")
+            _check(row["released"] is None, "continuity_not_reserved")
+            _check(now >= row["updated"], "continuity_clock_rollback")
+            if now == row["updated"]:
+                return False
+            db.execute("UPDATE cx_hold SET updated=? WHERE op=?", (now, operation_id))
+            return True
+
     def continuity_state(self, operation_id, *, now):
-        """Read-only exact recovery checkpoint. Expiry never clears a hold."""
+        """Read-only recovery projection; expiry never clears a hold.
+
+        Only the coordinator's explicit durable checkpoint or another
+        committed transition advances the clock high-water. A read at a
+        supplied time is neither a fence nor evidence that a lease was unused.
+        """
         self._cx_time(now)
         _check(type(operation_id) is str and DELIVERY.fullmatch(operation_id),
                "continuity_invalid_operation")
