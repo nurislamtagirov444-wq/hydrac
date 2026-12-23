@@ -1,0 +1,30 @@
+name: AgentDesk Linux acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout reviewed source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Linux tools
+        run: |
+          uname -sm
+          python3 --version
+          git --version
+      - name: Offline acceptance against disposable local repositories
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Build and verify entry point
+        run: |
+          python3 build.py
+          python3 release/agentdesk.pyz capabilities
+          sha256sum release/agentdesk.pyz release/agentdesk-source.zip

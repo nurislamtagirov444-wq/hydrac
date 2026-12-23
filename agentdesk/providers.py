@@ -1,0 +1,57 @@
+"""Disabled-by-default integration with a trusted, owner-installed agent executable."""
+import json,os,stat,tempfile,re
+from pathlib import Path
+from .queue import need
+from .process import command
+from .patches import source,name
+FIX={'sum':('src/calc.py','return a - b','return a + b'),'slug':('src/text.py',"return text.strip().replace(' ', '-')","return text.strip().lower().replace(' ', '-')")}
+def valid_id(s):return isinstance(s,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:/@+\-]{0,119}',s)
+def privatefile(path):
+    p=Path(path).absolute();need(p==p.resolve(strict=True) and p.is_file(),'regular config required')
+    st=p.stat();need(st.st_uid==os.getuid() and st.st_nlink==1 and not st.st_mode&0o077 and st.st_size<=24576,'config must be small, owner-only (0600)')
+    return json.loads(p.read_text(encoding='utf-8'))
+def executable(value):
+    p=Path(value);allowed=(Path('/usr/local/libexec/agentdesk'),Path.home()/'.local/libexec/agentdesk')
+    need(p.is_absolute() and p.parent in allowed and re.fullmatch(r'agentdesk-provider-[A-Za-z0-9_-]+',p.name),'unapproved adapter path')
+    need(p==p.resolve(strict=True) and p.is_file() and os.access(p,os.X_OK),'invalid executable')
+    for el in [p,*p.parents]:
+        st=el.stat();need(st.st_uid in (0,os.getuid()) and not st.st_mode&0o022,'unsafe adapter permissions')
+    need(not p.stat().st_mode&(stat.S_ISUID|stat.S_ISGID),'setid not supported');return str(p)
+class FixtureProvider:
+    name='fixture';pairs={('fixture-v1','normal')}
+    def require(self,m,e):need((m,e) in self.pairs,'unsupported exact model/effort')
+    def propose(self,task,root):
+        self.require(task['model'],task['effort']);need(task['title'] in FIX,'unsupported fixture')
+        rel,a,b=FIX[task['title']];need(source(root,rel)[0].count(a)==1,'fixture does not match')
+        return [dict(path=rel,before=a,after=b)]
+class ExecProvider:
+    name='exec'
+    def __init__(self,cfg):
+        need(isinstance(cfg,dict) and set(cfg)<={'executable','argv','capabilities','files','timeout','pass_api_key'},'bad adapter config')
+        self.exe=executable(cfg['executable']);self.args=cfg.get('argv',[])
+        need(isinstance(self.args,list) and len(self.args)<=12 and all(isinstance(a,str) and re.fullmatch(r'[A-Za-z0-9_./:=,+@-]{1,128}',a) for a in self.args),'invalid fixed arguments')
+        rows=cfg['capabilities'];need(isinstance(rows,list) and 1<=len(rows)<=64,'invalid model list')
+        self.pairs=set()
+        for x in rows:
+            need(isinstance(x,dict) and set(x)=={'model','effort'} and valid_id(x['model']) and valid_id(x['effort']),'invalid capability');self.pairs.add((x['model'],x['effort']))
+        files=cfg['files'];need(isinstance(files,list) and 1<=len(files)<=8 and len(set(files))==len(files),'invalid file scope')
+        self.files=[name(f) for f in files];self.timeout=cfg.get('timeout',30);need(type(self.timeout) is int and 1<=self.timeout<=120,'timeout invalid')
+        self.forward=cfg.get('pass_api_key',False);need(type(self.forward) is bool,'invalid env forwarding')
+    def require(self,m,e):need((m,e) in self.pairs,'requested model/effort not configured')
+    def exchange(self,body,forward=False):
+        env={}
+        if forward and self.forward and os.environ.get('AGENTDESK_PROVIDER_API_KEY'):env['AGENTDESK_PROVIDER_API_KEY']=os.environ['AGENTDESK_PROVIDER_API_KEY']
+        with tempfile.TemporaryDirectory(prefix='agentdesk-provider-') as d:
+            env.update(HOME=d,TMPDIR=d)
+            rc,out,_=command([executable(self.exe),*self.args],d,env=env,data=json.dumps(body).encode(),timeout=self.timeout,limit=262144)
+        need(rc==0,'adapter failed; no automatic retry')
+        try:r=json.loads(out)
+        except (ValueError,UnicodeError):raise ValueError('invalid adapter response') from None
+        need(isinstance(r,dict) and type(r.get('v')) is int and r['v']==1,'adapter version mismatch');return r
+    def propose(self,t,root):
+        self.require(t['model'],t['effort']);rows=self.exchange({'v':1,'op':'capabilities'}).get('capabilities',[])
+        need({'model':t['model'],'effort':t['effort']} in rows,'wrapper did not attest requested parameters')
+        files={f:source(root,f)[0] for f in self.files};need(sum(len(s.encode()) for s in files.values())<=131072,'source input too large')
+        r=self.exchange({'v':1,'op':'propose','task':{k:t[k] for k in ('id','title','model','effort')},'files':files},True)
+        need((r.get('model'),r.get('effort'))==(t['model'],t['effort']),'provider configuration not attested by wrapper');return r.get('edits')
+def pairs(p):return [dict(model=m,effort=e) for m,e in sorted(p.pairs)]
