@@ -49,3 +49,8 @@ class ProviderContract(unittest.TestCase):
         provider=self.make(); replies=[{'v':1,'capabilities':[PAIR]},dict(v=1,edits=[EDIT],**PAIR)]
         with patch.object(provider,'exchange',side_effect=replies) as ex, patch.object(p,'source',return_value=('old',None)):
             self.assertEqual(provider.propose(T,Path('/unused')),[EDIT]); self.assertEqual(ex.call_count,2)
+
+    def test_successful_exit_without_receipt_is_not_success(self):
+        provider=self.make()
+        with patch.object(p,'executable',return_value='/abs/test-only'), patch.object(p,'command',return_value=(0,b'',b'')), self.assertRaises(Error):
+            provider.exchange({'v':1,'op':'propose'})
