@@ -9,7 +9,7 @@ res=(); if [[ -d "$src/res" ]]; then "$bt/aapt2" compile --dir "$src/res" -o "$w
 if [[ -d "$src/assets" ]]; then res+=(-A "$src/assets"); fi
 "$bt/aapt2" link -I "$platform" --manifest "$src/AndroidManifest.xml" --java "$w/gen" -o "$w/app.apk" "${res[@]}"
 mapfile -d '' -t inputs < <(find "$src/java" "$w/gen" -type f -name '*.java' -print0)
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$platform" -d "$w/classes" "${inputs[@]}"
+javac -encoding UTF-8 --release 8 -classpath "$platform" -d "$w/classes" "${inputs[@]}"
 jar cf "$w/classes.jar" -C "$w/classes" .
 "$bt/d8" --min-api 23 --lib "$platform" --output "$w/dex" "$w/classes.jar"
 (cd "$w/dex" && zip -q -0 "$w/app.apk" classes*.dex)
