@@ -120,3 +120,8 @@ class Distribution(unittest.TestCase):
         self.assertTrue(self.dbcli('run')['idle'])
         self.dbcli('run','--id','999999',ok=False)
         self.assertEqual(self.dbcli('list')['tasks'],[])
+
+    def test_fx_zipapp_machine_readable_no_live_permission(self):
+        self.assertEqual(self.cli('fx','profiles')['profiles'],[])
+        result=self.cli('fx','send','--profile','nonexistent','--model','gpt-6.2-astra',ok=False)
+        self.assertIn('--allow-live',result['error'])
