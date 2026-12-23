@@ -29,6 +29,7 @@ class Store:
         with self.tx():
             out=self.artifact(i);out.update(data);self.db.execute('insert or replace into results values(?,?)',(i,json.dumps(out)))
     def get(self,i):
+        need(type(i) is int and 1 <= i < 2**63, "invalid SQLite job id")
         r=self.db.execute('select * from jobs where id=?',(i,)).fetchone();need(r,'unknown job')
         return dict(r,deps=[a[0] for a in self.db.execute('select dep from deps where job=? order by dep',(i,))])
     def list(self):return [self.get(i) for (i,) in self.db.execute('select id from jobs order by id')]
@@ -41,8 +42,8 @@ class Store:
         if not p:self.db.execute('update jobs set root=? where id=?',(i,i))
         self.db.executemany('insert into deps values(?,?)',[(i,x) for x in ds]);self.event(i,'queued','created');return i
     def create(self,title,model,effort,deps=(),attempt_key=None):
-        key=attempt_key or uuid.uuid4().hex;ds=sorted(set(deps))
-        for x,n in ((title,512),(model,128),(effort,32),(key,180)):need(isinstance(x,str) and 0<len(x.strip())<=n and '\x00' not in x,'invalid field')
+        key=uuid.uuid4().hex if attempt_key is None else attempt_key;ds=sorted(set(deps))
+        for x,n in ((title,512),(model,128),(effort,32),(key,180)):need(isinstance(x,str) and bool(x.strip()) and len(x)<=n and '\x00' not in x,'invalid field')
         need(len(ds)<=32 and all(type(i) is int and i>0 for i in ds),'invalid dependencies')
         with self.tx():
             r=self.db.execute('select * from jobs where key=?',(key,)).fetchone()
@@ -60,6 +61,7 @@ class Store:
         with self.tx():return self._move(i,old,new,why)
     def claim(self,i=None):
         with self.tx():
+            if i is not None:self.get(i)  # distinguish a missing ID from a known but blocked job
             for j in self.list():
                 if j['state']=='queued' and (i is None or j['id']==i) and self.ready(j['id']):return self._move(j['id'],'queued','preparing','claimed')
             return None
