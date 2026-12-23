@@ -266,6 +266,41 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
 
         with tempfile.TemporaryDirectory() as tmp:
             invalid = Path(tmp)/"invalid.json"
+            stale_request = Path(tmp)/"stale-request.json"
+            stale_request.write_text(json.dumps({"task":next_task,"recipient":"D1-01",
+                "base_sha":bundled_revision,"scope":["hq/app.js"],"goal":"Synthetic review",
+                "constraints":["Offline fixture only"],"acceptance":["Review text"],
+                "deliverable":"Synthetic note","priority":"normal"}), encoding="utf-8")
+            stale_draft = Path(tmp)/"stale-draft.json"
+            with stale_draft.open("w",encoding="utf-8") as file:
+                subprocess.run([sys.executable,"-m","ssfx.hq_cli","draft",
+                                "--journal","coordination/task-journal.json",
+                                "--revision",bundled_revision,
+                                "--observed-at","2026-12-23T18:25:03Z",
+                                "--request",str(stale_request)],stdout=file,check=True,timeout=10)
+            driver.file("#import-file", stale_draft)
+            wait_until(lambda: "Synthetic review" in text(driver,"#draft-history"),
+                       message="structured CLI draft import failed")
+            require(driver.evaluate("return document.querySelectorAll('#draft-history .row').length")==2,
+                    "structured CLI draft history count mismatch")
+            require(driver.evaluate("const row=[...document.querySelectorAll('#draft-history .row')].find(x=>x.innerText.includes('Synthetic review'));return row.innerText.includes('Устаревший')"),
+                    "old structured draft not marked stale")
+            require(driver.evaluate("const row=[...document.querySelectorAll('#draft-history .row')].find(x=>x.innerText.includes('Synthetic review'));const b=[...row.querySelectorAll('button')].find(x=>x.innerText.includes('Подтвердить локально'));if(b)b.click();return !!b"),
+                    "structured draft local revalidation control missing")
+            wait_until(lambda: "Устаревший base_sha" in text(driver, "#notification"),
+                       message="old structured CLI draft silently rebound")
+            driver.click("#export-btn")
+            wait_until(lambda: "Нет актуальных черновиков" in text(driver, "#notification"),
+                       message="old structured CLI draft silently exported")
+            require(not exported.exists(), "stale structured draft produced download")
+            bad = writable_snapshot(generated)
+            bad["journal"]["tasks"][0]["acceptance"]="pending"
+            invalid.write_text(json.dumps(bad), encoding="utf-8")
+            driver.file("#import-file", invalid)
+            wait_until(lambda: "Несогласована приёмка и отчёт" in text(driver, "#notification"),
+                       message="reported/pending mismatch not rejected")
+            require(text(driver,"#source-revision")==generated["source"]["revision"] and row_count(driver)==17,
+                    "inconsistent report replaced known snapshot")
             bad = writable_snapshot(generated)
             bad["journal"]["tasks"][next_task]["implementation"]="in_progress"
             invalid.write_text(json.dumps(bad), encoding="utf-8")
@@ -320,7 +355,8 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
     print("Z12_HQ_BROWSER " + json.dumps({"tasks":17,"reports":11,"active_task":12,
           "queued":5,"planned_slots":17,"desktop":[1440,900],"mobile":[390,844],
           "search_filter_selection":True,"local_draft_export_import":True,
-          "invalid_snapshot_preserved":True,"inert_markup":True,"stale_export_blocked":True,"offline_reload":True,
+          "invalid_snapshot_preserved":True,"inert_markup":True,"stale_export_blocked":True,"stale_structured_rebind_blocked":True,
+          "report_acceptance_mismatch_blocked":True,"offline_reload":True,
           "live_provider_calls":False}, sort_keys=True))
 
 
