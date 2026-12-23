@@ -117,13 +117,15 @@
     {
       "number": 10,
       "title": "Token efficiency and measured decision quality",
-      "reported": false,
-      "implementation": "in_progress",
-      "acceptance": "pending",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
       "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json"
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-z7/coordination/task-journal.json",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51400565496",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/7839613ccbdd5c116f59771fbfa75c0aa89222e6/research/Z10_CONTEXT.md"
       ],
-      "remaining": "Started after practical Z9 report; evaluate context compaction, task routing, reuse and measured token use and decision quality. No claim of changing the base model's intelligence."
+      "remaining": "223 offline checks passed (213 Python, 10 Node). The public synthetic benchmark measured six matched pairs: 5288 to 3820 UTF-8 bytes (27.76% aggregate reduction), 14/14 required fields preserved, and four blocked cases. No actual provider tokens or model decision quality were measured; byte reduction is not production token savings or a change to base-model intelligence. Practical report delivered; acceptance remains partial."
     }
   ],
   "separate_projects": [
