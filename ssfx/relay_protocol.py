@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from types import MappingProxyType
 from contextlib import contextmanager, closing
 
 from .coordination import InvalidEvent, Ledger, SHA, TASK, parse_event
@@ -39,11 +40,13 @@ class RelayStore:
         if not path or str(path) == ":memory:":
             raise ValueError("use a local SQLite file")
         _check(isinstance(roster, dict) and 1 <= len(roster) <= 256, "invalid roster")
-        self.roster = {k: tuple(v) for k, v in roster.items()}
-        _check(all(isinstance(k, str) and 1 <= len(k) <= 256 for k in self.roster), "invalid source")
-        self.repository = repository
+        _check(all(isinstance(k, str) and 1 <= len(k) <= 256 for k in roster), "invalid source")
+        _check(isinstance(repository, str) and all(type(v) in (tuple, list) and len(v) == 3
+               and all(type(field) is str for field in v) for v in roster.values()), "invalid configuration")
+        self._roster = MappingProxyType({k: tuple(v) for k, v in roster.items()})
+        self._repository = repository
         self._ledger()  # validate all roles and repository before creating a DB
-        self._manifest = hashlib.sha256(_json([repository, self.roster]).encode("utf-8")).hexdigest()
+        self._manifest = hashlib.sha256(_json([repository, dict(self.roster)]).encode("utf-8")).hexdigest()
         self.path = Path(path).expanduser().resolve()
         self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
@@ -60,6 +63,15 @@ class RelayStore:
                 PRIMARY KEY(source, delivery))""")
             db.execute("INSERT OR IGNORE INTO ssfx_relay_config(id,manifest) VALUES(1,?)", (self._manifest,))
             self._check_manifest(db)
+
+    @property
+    def roster(self):
+        """Immutable copy; mutating an existing journal’s local identity map is not supported."""
+        return self._roster
+
+    @property
+    def repository(self):
+        return self._repository
 
     def _ledger(self):
         return Ledger(self.roster, self.repository, max_events=MAX_ACCEPTED)

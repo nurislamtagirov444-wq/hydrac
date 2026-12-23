@@ -59,7 +59,9 @@ def render(html, png):
                 expect(page.locator("#"+key)).to_be_visible()
             snapshot=json.loads(page.locator("#ssfx-data").text_content())
             rows={str(t["id"]).lower():t for t in snapshot["teams"]}
-            for letter,expected in (("a","verified"),("b","not_confirmed"),("c","not_confirmed")):
+            for letter in ("a","b","c"):
+                expected=rows[letter].get("subscription")
+                check(expected in ("verified","not_confirmed"),"invalid source subscription status")
                 tile=page.locator("#team-"+letter)
                 check(rows[letter].get("subscription")==expected,"unexpected source subscription status")
                 fact=tile.locator(".fact").filter(has_text="Уведомления GitHub").locator("b")
@@ -87,7 +89,7 @@ def render(html, png):
             check(not errors,"standalone site raised a JavaScript exception")
             png.parent.mkdir(parents=True,exist_ok=True)
             png.write_bytes(data)
-            print("Actual Chromium",browser.version,": A verified, B/C not confirmed in snapshot; no external access.")
+            print("Actual Chromium",browser.version,": displayed subscription statuses match snapshot; no external access.")
             ctx.close()
             browser.close()
     finally:

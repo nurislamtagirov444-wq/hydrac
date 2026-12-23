@@ -14,7 +14,8 @@ SHA = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})\Z")
 SEG = re.compile(r"[A-Za-z0-9_.-]{1,100}\Z")
 FIELDS = frozenset("protocol event_id from team to task kind status evidence base_sha".split())
 KINDS = {"assign":"assigned", "ack":"acknowledged", "start":"running", "progress":"running",
-         "block":"blocked", "submit":"review", "verify":"verified", "reject":"blocked"}
+         "block":"blocked", "submit":"review", "verify":"verified", "reject":"blocked",
+         "cancel":"cancelled"}
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {n+str(i) for n in ("COM","LPT") for i in range(1,10)}
 
 
@@ -59,7 +60,8 @@ def within(path, root):
 class Ledger:
     """roster: {trusted_source: (sender_id, team_id, role)}; roles are distinct.
     assign.to is a team; operational events target the coordinator; verify/reject
-    return to the owning team. note can go to other teams without changing state.
+    return to the owning team. Coordinator cancel ends local ownership, not a remote job.
+    note can go to other teams without changing state.
     paths are repo-relative, case-sensitive POSIX paths/prefixes with no wildcards.
     apply returns True for an accepted new event, False for a byte-semantically
     identical replay from the same source. The adapter persists accepted events.
@@ -120,7 +122,7 @@ class Ledger:
         if k=="assign":
             need(role=="coordinator" and to in self.teams and t is None and paths, "invalid assignment")
             for old in self.tasks.values():
-                if old["status"]!="verified":
+                if old["status"] not in {"verified","cancelled"}:
                     # Windows worktrees also need case-folded collision protection.
                     need(not any(within(p.lower(),q.lower()) or within(q.lower(),p.lower())
                                  for p in paths for q in old["paths"]), "path owned by an active task")
@@ -130,7 +132,13 @@ class Ledger:
             need(t is not None and t["base_sha"]==e["base_sha"],"unknown task or stale base")
             need(all(any(within(p,q) for q in t["paths"]) for p in paths), "path not assigned")
             state=t["status"]
-            if k=="note":
+            if k=="cancel":
+                # Cancelling releases path ownership, not a provider process or external effects.
+                need(role=="coordinator" and to==t["team"] and state not in {"verified","cancelled"}
+                     and not paths, "only the coordinator may cancel an active whole task")
+                t["status"]=status
+                t["evidence"]=tuple(evidence)
+            elif k=="note":
                 need(status==state and msg.strip() and (to in self.teams or to==self.coordinator)
                      and (role=="coordinator" or team==t["team"] or to==t["team"]), "invalid note")
             elif k in {"verify","reject"}:

@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "scope": "SS-FX numbered task sequence",
+  "rule": "Start next task only after prior evaluated, verified where possible, and report delivered. Separate delivery, implementation, live acceptance.",
+  "tasks": [
+    {
+      "number": 1,
+      "title": "Account-control application",
+      "reported": true,
+      "implementation": "delivered",
+      "acceptance": "not_accepted",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/tree/fx-android"
+      ],
+      "remaining": "Earlier APK delivered, live account/model/effort and Android smoke not verified."
+    },
+    {
+      "number": 2,
+      "title": "Tool capability study",
+      "reported": true,
+      "implementation": "documented",
+      "acceptance": "report_delivered",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/ss-fx-v3/coordination/tools-audit.md"
+      ],
+      "remaining": "Connector availability does not prove execution rights."
+    },
+    {
+      "number": 3,
+      "title": "Shared inter-Dot communication design",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-v3/coordination",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51265399811"
+      ],
+      "remaining": "External D2 and D3 independent notification/ACK not confirmed."
+    },
+    {
+      "number": 4,
+      "title": "Linux batch command prototype",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "fixture_only",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-z4",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51267241409"
+      ],
+      "remaining": "300 synthetic tasks; no real providers or account/model attestation."
+    },
+    {
+      "number": 5,
+      "title": "Shared command hub, protocol and roster",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/tree/ss-fx-z5",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51268509153"
+      ],
+      "remaining": "29 unit tests and Chromium verified; external coordinators not enrolled."
+    },
+    {
+      "number": 6,
+      "title": "Audit, consistency, and consolidation",
+      "reported": false,
+      "implementation": "in_progress",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/issues/7"
+      ],
+      "remaining": "Complete audit and regression before report."
+    }
+  ],
+  "separate_projects": [
+    {
+      "id": "game",
+      "status": "not_verified",
+      "note": "Independent survival game project; not an SS-FX numbered task."
+    },
+    {
+      "id": "mcp",
+      "status": "not_verified",
+      "note": "Independent MCP gateway setup; not an SS-FX numbered task."
+    }
+  ]
+}

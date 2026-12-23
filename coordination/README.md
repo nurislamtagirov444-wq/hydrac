@@ -1,4 +1,7 @@
 # SS command hub
+
+**Актуальная навигация:** [индекс З6](../docs/SSFX_INDEX.md) · [очередь Зn](task-journal.json) · [постоянные номера](roster-z5.json) · [протокол З5](../docs/Z5_HUB.md). `board.json` и `snapshot-z5.json` — исторические снимки.
+
 Start here: [issue #1](https://github.com/nurislamtagirov444-wq/hydrac/issues/1); [design](../docs/superpowers/specs/2026-12-23-ss-fx-v3-design.md), [plan](../docs/superpowers/plans/2026-12-23-ss-fx-v3.md), [board](board.json), [tool inventory](tools-audit.md).
 
 | Team | Inbox PR | Subscription status |

@@ -167,7 +167,13 @@ def validate_receipt(compiled,receipt):
         _ok(bool(blockers),"blocker or limitation required")
     evidence_match = False if any(rep[k] is not None and rep[k]!=req[k] for k in rep) else (
         True if all(rep[k] is not None for k in rep) else None)
+    # An explicit mismatch is evidence against fulfillment of the requested route.
+    # Keep the report inspectable without representing its completed claim as success.
+    if status=="completed" and evidence_match is False:
+        status="blocked"
+        blockers=["Reported model or effort differs from the requested route."]
     return {"task_id":compiled["id"],"spec_rev":compiled["spec_rev"],"status":status,
+            **({"claimed_status":"completed"} if status!=receipt["status"] else {}),
             "requested":req,"reported":rep,"reported_match":evidence_match,
             "verification":"unverified","identity_attested":False,"claims":claims,
             "artifact_refs":artifacts,"blockers":blockers}
