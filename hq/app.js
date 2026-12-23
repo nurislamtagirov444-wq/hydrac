@@ -73,7 +73,7 @@
       if(c==="{"){i++;ws();const keys=new Set();if(raw[i]==="}"){i++;return;}for(;;){ws();const key=str();if(keys.has(key))fail();keys.add(key);ws();if(raw[i++]!==":")fail();value(depth+1);ws();const x=raw[i++];if(x==="}")return;if(x!==",")fail();}}
       if(c==="["){i++;ws();if(raw[i]==="]"){i++;return;}for(;;){value(depth+1);ws();const x=raw[i++];if(x==="]")return;if(x!==",")fail();}}
       if(c==='"'){str();return;}
-      const start=i;while(i<raw.length&&!/[ \t\r\n,\]}]/.test(raw[i]))i++;if(i===start)fail();try{JSON.parse(raw.slice(start,i));}catch{fail();}
+      const start=i;while(i<raw.length&&!/[ \t\r\n,\]}]/.test(raw[i]))i++;if(i===start)fail();try{const scalar=JSON.parse(raw.slice(start,i));if(typeof scalar==="number"&&!Number.isFinite(scalar))fail();}catch{fail();}
     }
     value(0);ws();if(i!==raw.length)fail();try{return JSON.parse(raw);}catch{fail();}
   }
@@ -91,6 +91,8 @@
   const txt=(id,value)=>{const n=$(id);if(n)n.textContent=value;};
   const notify=msg=>{txt("notification",msg);txt("owner-notification",msg);};
   let current=snapshot(root.HQ_DATA),sourceLabel="Встроенный публичный снимок (не онлайн)", selected=current.journal.next_unreported||1,drafts=[],draftRevisions=new Map();
+  // Public age is independent of local imports. Only a verified public refresh advances it.
+  let publicWatermark={revision:current.source.revision,at:Date.parse(current.source.observed_at)},refreshOp=null,importOp=null;
   try{const saved=localStorage.getItem(KEY);if(saved)drafts=parseImport(saved).value;if(!Array.isArray(drafts))drafts=[];}catch{drafts=[];}
   try{const rows=JSON.parse(localStorage.getItem(REV_KEY)||"[]");if(Array.isArray(rows)&&rows.length<=MAX_DRAFTS)for(const row of rows){if(Array.isArray(row)&&row.length===2&&drafts.some(d=>d.id===row[0])&&typeof row[1]==="string"&&/^[a-f0-9]{40}$/.test(row[1]))draftRevisions.set(row[0],row[1]);}}catch{}
   function persist(){try{localStorage.setItem(KEY,JSON.stringify({schema:DRAFTS,drafts}));localStorage.setItem(REV_KEY,JSON.stringify([...draftRevisions].filter(([id])=>drafts.some(d=>d.id===id))));return true;}catch{return false;}}
@@ -205,7 +207,7 @@
     for(const [id,mode] of Object.entries(modes))$(id)?.addEventListener("click",e=>{e.preventDefault();ownerMode=mode;renderOwner();});
     $("owner-technical")?.addEventListener("click",e=>{e.preventDefault();showTechnical(true,true);});
     $("owner-back")?.addEventListener("click",e=>{e.preventDefault();showTechnical(false,true);renderOwner();});
-    $("owner-refresh")?.addEventListener("click",e=>{e.preventDefault();$("refresh-btn")?.click();});
+    $("owner-refresh")?.addEventListener("click",e=>{e.preventDefault();void refreshPublic();});
     if($("owner-view"))showTechnical(false);
   }
   function render(){txt("tasks-title","Задачи З1–З"+current.journal.tasks.length);txt("source-label",sourceLabel);txt("source-revision",current.source.revision);txt("source-time",current.source.observed_at+" · время источника (не heartbeat)");txt("offline-badge",navigator.onLine?"Снимок, не live":"Офлайн · снимок");
@@ -220,10 +222,111 @@
   $("task-search")?.addEventListener("input",renderTasks);$("task-filter")?.addEventListener("change",renderTasks);
   $("draft-form")?.addEventListener("submit",e=>{e.preventDefault();try{if(drafts.length>=MAX_DRAFTS)err("Лимит 50 черновиков");captureTechnical();const checked=checkComposition($("draft-command").value,technicalBinding,$("draft-priority").value);const task=checked.task;const id=crypto.randomUUID?.()||("draft-"+Date.now()+"-"+Math.random().toString(36).slice(2,10));const d=activeDraft({id,task,command:$("draft-command").value,priority:$("draft-priority").value,created_at:new Date().toISOString()},current.journal,current.source.revision);drafts.unshift(d);draftRevisions.set(d.id,current.source.revision);const saved=persist();$("draft-command").value="";technicalBinding=null;renderDrafts();updateTechnicalCompose();notify(saved?"Локальный черновик сохранён. Не отправлен.":"Черновик только в памяти; хранилище недоступно.");}catch(e){notify(e.message);}});
   $("export-btn")?.addEventListener("click",()=>{const eligible=drafts.filter(isCurrentDraft);if(!eligible.length){notify("Нет актуальных черновиков для экспорта. Проверьте устаревшие локально.");return;}const blob=new Blob([JSON.stringify({schema:DRAFTS,drafts:eligible},null,2)],{type:"application/json"}),u=URL.createObjectURL(blob),a=el("a");a.href=u;a.download="hq-local-drafts.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notify("Экспортированы только актуальные локальные черновики. Устаревшие исключены.");});
-  $("import-file")?.addEventListener("change",async e=>{try{const file=e.target.files?.[0];if(!file)return;if(file.size>MAX_IMPORT)err("Файл слишком большой");const imported=parseImport(await file.text());if(imported.kind==="snapshot"){captureTechnical();current=imported.value;sourceLabel="Локальный импорт · происхождение не проверено";selected=current.journal.next_unreported||1;render();notify("Импортирован локальный снимок. Не live.");}else{for(const d of imported.value)activeDraft(d,current.journal);const all=new Map(drafts.map(d=>[d.id,d]));for(const d of imported.value){if(all.has(d.id)&&JSON.stringify(all.get(d.id))!==JSON.stringify(d))err("Конфликт ID черновика");all.set(d.id,d);}if(all.size>MAX_DRAFTS)err("Лимит 50 черновиков");drafts=[...all.values()];const saved=persist();renderDrafts();notify(saved?"Черновики импортированы локально.":"Импорт только в память.");}}catch(e){notify(e.message);}finally{e.target.value="";}});
-  async function fetchJson(url,signal){const r=await fetch(url,{signal,credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{Accept:"application/json"}});if(!r.ok)err("Публичный источник недоступен");const reader=r.body?.getReader();if(!reader)err("Поток недоступен");let bytes=0,parts=[];for(;;){const {value,done}=await reader.read();if(done)break;bytes+=value.length;if(bytes>MAX_IMPORT){await reader.cancel();err("Ответ источника слишком большой");}parts.push(value);}const all=new Uint8Array(bytes);let pos=0;for(const p of parts){all.set(p,pos);pos+=p.length;}return strictJSON(new TextDecoder("utf-8",{fatal:true}).decode(all));}
-  $("refresh-btn")?.addEventListener("click",async()=>{const b=$("refresh-btn");b.disabled=true;const c=new AbortController(),timeout=setTimeout(()=>c.abort(),8000);try{const commit=await fetchJson("https://api.github.com/repos/"+OWNER+"/commits/"+BRANCH,c.signal);if(typeof commit?.sha!=="string"||!/^[a-f0-9]{40}$/.test(commit.sha))err("Ревизия не проверена");const observed=stamp(commit.commit?.committer?.date);const raw=await fetchJson("https://raw.githubusercontent.com/"+OWNER+"/"+commit.sha+"/coordination/task-journal.json",c.signal);const next=snapshot({schema:SNAP,source:{revision:commit.sha,observed_at:observed,kind:"public_repository"},journal:raw});if(Date.parse(next.source.observed_at)<Math.max(Date.parse(root.HQ_DATA.source.observed_at),sourceLabel.startsWith("Публичный снимок GitHub")?Date.parse(current.source.observed_at):0))err("Устаревшая ревизия");captureTechnical();current=next;sourceLabel="Публичный снимок GitHub · не live";selected=current.journal.next_unreported||1;render();notify("Получен публичный снимок по точной ревизии.");}catch(e){notify("Обновление не удалось. Сохранён предыдущий снимок (не live).");}finally{clearTimeout(timeout);b.disabled=false;}});
+  // One shared busy state; import intent supersedes any pending public refresh.
+  // Operation identity gates all state assignments, notifications and finalizers.
+  function syncSourceBusy(){
+    const busy=refreshOp!==null||importOp!==null;
+    for(const id of ["refresh-btn","owner-refresh"]){
+      const button=$(id);if(button){button.disabled=busy;button.setAttribute("aria-busy",String(busy));}
+    }
+  }
+  function finishRefresh(op){
+    if(refreshOp!==op)return;
+    clearTimeout(op.timer);op.timer=null;refreshOp=null;syncSourceBusy();
+  }
+  function cancelRefresh(){
+    const op=refreshOp;if(!op)return;
+    refreshOp=null;clearTimeout(op.timer);op.timer=null;op.controller.abort();
+  }
+  $("import-file")?.addEventListener("change",async e=>{
+    const file=e.target.files?.[0];if(!file)return;
+    const op={};importOp=op;cancelRefresh();syncSourceBusy();notify("Читается локальный файл. Не live.");
+    try{
+      if(file.size>MAX_IMPORT)err("Файл слишком большой");
+      const raw=await file.text();
+      if(importOp!==op)return;
+      const imported=parseImport(raw);
+      if(imported.kind==="snapshot"){
+        captureTechnical();current=imported.value;sourceLabel="Локальный импорт · происхождение не проверено";
+        selected=current.journal.next_unreported||1;render();notify("Импортирован локальный снимок. Не live.");
+      }else{
+        for(const d of imported.value)activeDraft(d,current.journal);
+        const all=new Map(drafts.map(d=>[d.id,d]));
+        for(const d of imported.value){if(all.has(d.id)&&JSON.stringify(all.get(d.id))!==JSON.stringify(d))err("Конфликт ID черновика");all.set(d.id,d);}
+        if(all.size>MAX_DRAFTS)err("Лимит 50 черновиков");
+        drafts=[...all.values()];const saved=persist();renderDrafts();notify(saved?"Черновики импортированы локально.":"Импорт только в память.");
+      }
+    }catch(e){if(importOp===op)notify(e.message);}
+    finally{if(importOp===op){e.target.value="";importOp=null;syncSourceBusy();}}
+  });
+  // Expose only fixed categories (and a bounded numeric HTTP status), never exception text.
+  class PublicRefreshError extends Error{
+    constructor(category,status){
+      super(category);this.category=category;
+      this.status=Number.isInteger(status)&&status>=100&&status<=599?status:null;
+    }
+  }
+  function refreshFailure(error){
+    const labels={network:"Сетевая ошибка.",timeout:"Время ожидания истекло.",http:"Ошибка HTTP.",stream:"Поток источника недоступен.",size:"Ответ источника слишком большой.",json:"Некорректный JSON или кодировка.",source:"Ревизия или время источника не проверены.",schema:"Некорректный журнал.",stale:"Устаревшая ревизия."};
+    let reason="Ошибка проверки публичного снимка.";
+    if(error instanceof PublicRefreshError&&Object.hasOwn(labels,error.category)){
+      reason=error.category==="http"&&error.status!==null?"Ошибка HTTP "+error.status+".":labels[error.category];
+    }
+    notify("Обновление не удалось. "+reason+" Сохранён предыдущий снимок (не live).");
+  }
+  async function fetchJson(url,signal){
+    let r;
+    try{r=await fetch(url,{signal,credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{Accept:"application/json"}});}
+    catch{throw new PublicRefreshError("network");}
+    if(!r.ok)throw new PublicRefreshError("http",r.status);
+    const reader=r.body?.getReader();
+    if(!reader)throw new PublicRefreshError("stream");
+    let bytes=0,parts=[];
+    for(;;){
+      let chunk;try{chunk=await reader.read();}catch{throw new PublicRefreshError("network");}
+      const {value,done}=chunk;if(done)break;
+      bytes+=value.length;
+      if(bytes>MAX_IMPORT){
+        // Cancellation is best-effort; do not extend the bounded refresh on it.
+        try{Promise.resolve(reader.cancel()).catch(()=>{});}catch{}
+        throw new PublicRefreshError("size");
+      }
+      parts.push(value);
+    }
+    const all=new Uint8Array(bytes);let pos=0;for(const p of parts){all.set(p,pos);pos+=p.length;}
+    try{return strictJSON(new TextDecoder("utf-8",{fatal:true}).decode(all));}
+    catch{throw new PublicRefreshError("json");}
+  }
+  async function refreshPublic(){
+    if(refreshOp!==null||importOp!==null)return;
+    const op={controller:new AbortController(),timer:null};refreshOp=op;syncSourceBusy();
+    notify("Обновляется публичный снимок. Не live.");
+    op.timer=setTimeout(()=>{
+      if(refreshOp!==op)return;
+      // The timer owns its failure result even if the underlying transport settles late.
+      finishRefresh(op);op.controller.abort();refreshFailure(new PublicRefreshError("timeout"));
+    },8000);
+    try{
+      const commit=await fetchJson("https://api.github.com/repos/"+OWNER+"/commits/"+BRANCH,op.controller.signal);
+      if(refreshOp!==op)return;
+      if(typeof commit?.sha!=="string"||!/^[a-f0-9]{40}$/.test(commit.sha))throw new PublicRefreshError("source");
+      let observed;try{observed=stamp(commit.commit?.committer?.date);}catch{throw new PublicRefreshError("source");}
+      const at=Date.parse(observed);
+      if(at<publicWatermark.at)throw new PublicRefreshError("stale");
+      const raw=await fetchJson("https://raw.githubusercontent.com/"+OWNER+"/"+commit.sha+"/coordination/task-journal.json",op.controller.signal);
+      if(refreshOp!==op)return;
+      let next;try{next=snapshot({schema:SNAP,source:{revision:commit.sha,observed_at:observed,kind:"public_repository"},journal:raw});}
+      catch{throw new PublicRefreshError("schema");}
+      captureTechnical();current=next;sourceLabel="Публичный снимок GitHub · не live";
+      publicWatermark={revision:commit.sha,at};selected=current.journal.next_unreported||1;
+      render();notify("Получен публичный снимок по точной ревизии.");
+    }catch(e){if(refreshOp===op)refreshFailure(e);}
+    finally{finishRefresh(op);}
+  }
+  $("refresh-btn")?.addEventListener("click",e=>{e.preventDefault();void refreshPublic();});
   root.addEventListener("online",()=>txt("offline-badge","Снимок, не live"));root.addEventListener("offline",()=>txt("offline-badge","Офлайн · снимок"));
-  ownerEvents();render();
+  ownerEvents();render();syncSourceBusy();
+  // One public refresh on normal online load; online events update only labels, never retry.
+  if(navigator.onLine)void refreshPublic();
   if("serviceWorker" in navigator&&root.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>notify("Офлайн-установка недоступна; локальный просмотр работает."));
 })(typeof globalThis==="object"?globalThis:this);

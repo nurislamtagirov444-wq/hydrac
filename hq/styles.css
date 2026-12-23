@@ -76,6 +76,8 @@ h3 { font-size: 1.07rem; }
 .metric-value, .stat-value, .value { display: block; color: var(--accent); font-size: 2rem; font-weight: 750; line-height: 1.1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; margin: 8px 0; }
 .metric-label, .stat-label { color: var(--muted); font-size: .82rem; font-weight: 650; }
 .metric-note, .stat-note { color: var(--muted); font-size: .79rem; }
+.metric-label, .metric-note { display: block; overflow-wrap: anywhere; }
+.metric-note { margin-top: 4px; }
 .card p, .panel p { color: var(--muted); }
 .card .badge { margin: 9px 0; }
 .badge { display: inline-block; color: var(--muted); background: #1f2c40; padding: 5px 9px; border: 1px solid #3c4d65; border-radius: 6px; font-size: .75rem; font-weight: 650; line-height: 1.3; max-width: 100%; }
