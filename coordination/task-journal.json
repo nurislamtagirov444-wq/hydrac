@@ -196,24 +196,27 @@
     {
       "number": 16,
       "title": "Connector documentation and safe Docker MCP integration",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/commit/0c6616e8ecb79754e8b8583a0e2dc716198757c7",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51423257708",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/0c6616e8ecb79754e8b8583a0e2dc716198757c7/research/Z16_HOST_PREFLIGHT.md",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/0c6616e8ecb79754e8b8583a0e2dc716198757c7/research/Z16_CONNECTORS.md"
+      ],
+      "remaining": "Current connector docs and scoped read evidence, safe offline Docker doctor, legacy/current read-only MCP subset and 453 named/520 synthetic cases verified. Actual isolated Linux Docker Engine 28.0.4 read and archived official CLI v0.44.3 SHA-pinned metadata/help smoke success, no installation/start/gateway/container pulls. User Windows Server 2022 Desktop unsupported, Docker CLI absent, no compatible Engine confirmed; no host changes. No real remote MCP deployment or all-account capability activation verified. Practical report delivered; acceptance remains partial."
+    },
+    {
+      "number": 17,
+      "title": "Whole-project meta-audit and accountability index",
       "reported": false,
       "implementation": "in_progress",
       "acceptance": "pending",
       "evidence": [
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
       ],
-      "remaining": "Verify current official connector capabilities and compatibility, safe Docker MCP read-only preflight and supported configuration/isolated smoke tests only if no harm/reboot/security changes, evaluate official private backup transport; no unsupported deployment, paid or account claims."
-    },
-    {
-      "number": 17,
-      "title": "Whole-project meta-audit and accountability index",
-      "reported": false,
-      "implementation": "queued",
-      "acceptance": "pending",
-      "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
-      ],
-      "remaining": "Await completion and report of task 16 before initiating implementation."
+      "remaining": "Verify all 17 numbered tasks, source/CI/artifact and residual acceptance, worker receipts and actual vs reported identity; prepare detailed and simple separate reports with exact evidence and visual links, private backup, final journal and no confusion."
     }
   ],
   "separate_projects": [
