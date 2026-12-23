@@ -67,3 +67,26 @@ test("duplicate keys rejected at every depth, including escape aliases",()=>{
   assert.deepEqual(hq.strictJSON('{"a":"escaped \\" quote","b":[true,null,-2.5]}'),{a:'escaped " quote',b:[true,null,-2.5]});
   assert.throws(()=>hq.strictJSON("[".repeat(34)+"0"+"]".repeat(34)));
 });
+
+test("report acceptance coherence matches canonical CLI journal",()=>{
+  for(const [index,acceptance] of [[11,"accepted"],[0,"pending"]]){
+    const s=clone(source);s.journal.tasks[index].acceptance=acceptance;
+    assert.throws(()=>hq.snapshot(s),/приёмка/);
+  }
+  const s=clone(source);s.journal.tasks[0].acceptance="not_verified";
+  assert.equal(hq.snapshot(s).journal.tasks[0].acceptance,"not_verified");
+});
+test("structured CLI command cannot be rebound across revision or unsafe scope",()=>{
+  const j=hq.snapshot(source).journal,revision=source.source.revision;
+  const cli={schema:"ssfx.hq.command.v1",mode:"draft",dispatch:false,recipient:"D1-01",task:12,
+    repository:"nurislamtagirov444-wq/hydrac",base_sha:revision,scope:["hq/app.js"],
+    goal:"Inspect",constraints:["No send"],acceptance:["Review"],deliverable:"Report",spec_rev:"a".repeat(64)};
+  const wrap=c=>({...draft(),command:JSON.stringify(c)});
+  assert.equal(hq.activeDraft(wrap(cli),j,revision).task,12);
+  const old=wrap({...cli,base_sha:"b".repeat(40)});
+  assert.equal(hq.activeDraft(old,j).task,12); // older import can remain visibly inert
+  assert.throws(()=>hq.activeDraft(old,j,revision),/base_sha/);
+  for(const bad of [{dispatch:true},{scope:["../escape"]},{scope:[".env"]},{scope:["hq","hq/app.js"]},{recipient:"D4-01"},{repository:"other/repo"}]){
+    assert.throws(()=>hq.activeDraft(wrap({...cli,...bad}),j,revision));
+  }
+});
