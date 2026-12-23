@@ -109,3 +109,20 @@ class ReceiptTruth(unittest.TestCase):
         now[0]=8
         with self.assertRaises(TimeoutError):reader.readinto(b)
         reader.close()
+    def test_legacy_replay_default_effort_is_unverified(self):
+        db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+        route=[('chatgpt','default','demo-chatgpt','default')]
+        # A receipt written by the old bridge had only these fields.
+        legacy={'text':'old','requested_model':'demo-chatgpt','reported_model':'demo-chatgpt','model_match':True,'requested_effort':None}
+        b=Bridge(db,route,lambda *a:legacy)
+        key=str(uuid.uuid4());request=body(allow_live=True)
+        b.send(key,request)
+        old={'mode':'live','status':'done','text':'old','receipt':{k:v for k,v in legacy.items() if k!='text'}}
+        with db:db.execute('UPDATE calls SET answer=? WHERE id=?',(json.dumps(old),key))
+        self.assertEqual(b.send(key,request)['status'],'completed_unverified')
+    def test_explicit_noncompleted_receipt_is_unknown(self):
+        db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+        route=[('chatgpt','default','demo-chatgpt','default')]
+        reply={'text':'partial','requested_model':'demo-chatgpt','reported_model':'demo-chatgpt','model_match':True,'outcome':'incomplete','sse_coherent':True}
+        b=Bridge(db,route,lambda *a:reply)
+        self.assertEqual(b.send(str(uuid.uuid4()),body(allow_live=True))['status'],'outcome_unknown')
