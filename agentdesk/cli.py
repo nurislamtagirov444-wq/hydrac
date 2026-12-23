@@ -2,7 +2,7 @@
 import argparse,fcntl,hashlib,json,os,secrets,sqlite3,sys,stat
 from contextlib import contextmanager
 from pathlib import Path
-from .queue import Store,Error,need
+from .queue import Store,Error,need,NEXT
 from .gitrepo import Repo,digest
 from .checks import run as check
 from .providers import FIX,FixtureProvider,ExecProvider,pairs,privatefile
@@ -13,7 +13,7 @@ class Parser(argparse.ArgumentParser):
 def arguments(args):
     p=Parser(prog='agentdesk',description='Linux Git repair queue. Local only by default.')
     sp=p.add_subparsers(dest='op',required=True)
-    for k in ('init','demo','add','list','show','run','check','commit','diff','cancel','retry','recover','doctor','capabilities'):
+    for k in ('init','demo','add','list','summary','show','run','check','commit','diff','cancel','retry','recover','doctor','capabilities'):
         s=sp.add_parser(k)
         if k not in ('demo',):s.add_argument('--db',required=k!='capabilities')
         if k in ('init','demo'):s.add_argument('--repo',required=True)
@@ -88,6 +88,41 @@ def runone(a,st,repo,provider):
         if old=='preparing':st.move(i,old,'failed','pre-dispatch failure')
         elif old=='calling':st.move(i,old,'unknown' if live else 'failed','inspect worktree; no automatic retry')
         raise
+def workspace_summary(path):
+    """One read-only WAL snapshot; never initialize schema, claim jobs or open the checkout."""
+    db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=10,
+                         isolation_level=None)
+    try:
+        db.execute('BEGIN')
+        need(db.execute("SELECT 1 FROM settings WHERE k='repo'").fetchone(),
+             'not an initialized workspace')
+        states = set(NEXT).union(*NEXT.values())
+        counts = dict.fromkeys(sorted(states), 0)
+        eligible, blocked = [], []
+        # A retry satisfying its logical root unblocks dependants of any prior attempt.
+        rows = db.execute("""
+            WITH done(root) AS (SELECT DISTINCT root FROM jobs WHERE state='committed'),
+                 waiting(id) AS (
+                   SELECT DISTINCT edge.job FROM deps edge
+                   JOIN jobs original ON original.id=edge.dep
+                   LEFT JOIN done ON done.root=original.root
+                   WHERE done.root IS NULL)
+            SELECT jobs.id, jobs.state, waiting.id IS NOT NULL
+            FROM jobs LEFT JOIN waiting ON waiting.id=jobs.id ORDER BY jobs.id
+        """)
+        for task_id, state, waits in rows:
+            need(state in counts, 'invalid persisted task state')
+            counts[state] += 1
+            if state == 'queued':
+                (blocked if waits else eligible).append(task_id)
+        row = db.execute("SELECT v FROM settings WHERE k='live_calls_reserved'").fetchone()
+        reserved = json.loads(row[0]) if row else 0
+        need(type(reserved) is int and reserved >= 0, 'invalid reserved call count')
+        return dict(counts=counts, eligible_ids=eligible, blocked_ids=blocked,
+                    reserved_live_calls=reserved)
+    finally:
+        db.close()
+
 def execute(a):
     op=a.op;os.umask(0o077)
     if op=='demo':return {'repo':str(seed_fixture_repo(a.repo))}
@@ -106,6 +141,7 @@ def execute(a):
             return {'db':str(db),'repo':str(repo.root),'provider':'exec' if cf else 'fixture'}
         finally:st.close()
     need(db.is_file() and db.stat().st_uid==os.getuid() and not db.stat().st_mode&0o077,'missing/private DB (0600) required')
+    if op=='summary':return workspace_summary(db)
     st=Store(db)
     try:
         need(st.setting('repo'),'not an initialized workspace')
