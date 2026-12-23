@@ -4,7 +4,7 @@
   const SNAP="ssfx.hq.snapshot.v1", DRAFTS="ssfx.hq.drafts.v1", KEY="ssfx.hq.local-drafts.v1";
   const REV_KEY="ssfx.hq.local-draft-revisions.v1";
   const MAX_IMPORT=131072, MAX_DRAFTS=50, MAX_COMMAND=1800;
-  const OWNER="nurislamtagirov444-wq/hydrac", BRANCH="ss-fx-z12";
+  const OWNER="nurislamtagirov444-wq/hydrac", BRANCH="ssfx-current";
   const IMPL=new Set(["delivered","documented","tested","blocked","cancelled","queued","in_progress"]);
   const ACCEPT=new Set(["not_accepted","report_delivered","partial","fixture_only","pending","accepted","not_verified"]);
   const REPORTED=new Set(["delivered","documented","tested","blocked","cancelled"]);
