@@ -2,28 +2,33 @@
 
 Inputs are plain JSON values. If starting with bytes/text, use parse_document
 to reject duplicate object keys before validation. SOURCE_BASE names the
-source recorded by the pinned manifest, not the commit containing that file.
+source recorded by the pinned manifest. WORK_BASE pins the separate commit
+containing the manifest. A source-only historical receipt is not a strict ACK.
 
 D3: validate_manifest returns a description, not a gate verdict. Each
 participant's transport/schedule is a *declaration*, not an observed wake.
 validate_ack returns a prospective correlated/hold result, or raises RoundError.
 The caller supplies its previously issued expectation, externally observed
-repository/PR and time, and durable ledger; do not copy these from an ACK.
+repository/PR and time, explicit prior outcome, and durable ledger; do not copy these
+from an ACK.
 Before counting a correlated result, atomically recheck pending state/deadline
-and reserve BOTH event and receipt ID. Store seen[event] = {"id": receipt_id,
-"fingerprint": fingerprint}. Persist terminal holds separately. Two readers of
+and reserve BOTH event and receipt ID in the same transaction that changes the
+prior state. Store seen[event] = {"id": receipt_id, "fingerprint": fingerprint}.
+Persist terminal holds in the same authoritative state store. Two readers of
 the same snapshot can both validate; no exactly-once service is provided here.
 An ACK id is a protocol receipt ID, not attested GitHub identity or authorship.
 """
 
 import hashlib
 import json
+import math
 import re
 
 
 PROJECT = "nurislamtagirov444-wq/hydrac"
 ROUND = "COORD-01"
 SOURCE_BASE = "f1af3cd587b5f124a3b012029c7eca3a2ed49e14"
+WORK_BASE = "744da1fc19370901cefb7403883159bba12ab926"
 
 _POLICY = {
     "purpose": "transport-only evidence; no executable authority",
@@ -96,9 +101,15 @@ def parse_document(raw):
     def bad_number(_):
         raise RoundError("bad_json")
 
+    def finite_float(value):
+        number = float(value)
+        _need(math.isfinite(number), "bad_json")
+        return number
+
     _need(type(raw) in (str, bytes), "bad_json")
     try:
-        return json.loads(raw, object_pairs_hook=object_pairs, parse_constant=bad_number)
+        return json.loads(raw, object_pairs_hook=object_pairs, parse_constant=bad_number,
+                          parse_float=finite_float)
     except RoundError:
         raise
     except (ValueError, RecursionError):
@@ -220,18 +231,22 @@ def _check_seen(seen, event, receipt_id, fingerprint):
     _need(receipt_id not in ids, "conflict")
 
 
-def validate_ack(manifest, ack, *, expected_base, expected_event, expected_challenge,
-                 participant, observed_project, observed_pr, deadline, now, seen,
-                 prior_outcome="pending"):
+def validate_ack(manifest, ack, *, expected_base, expected_work_base,
+                 expected_event, expected_challenge, participant, observed_project,
+                 observed_pr, deadline, now, seen, prior_outcome):
     """Match one structured transport receipt against independently supplied facts.
 
     For D2-D4 the expected event must also match its pinned assignment. No G
     seat has such an assignment: a G probe requires a separately issued event
     and challenge. Neither a roster entry nor a historical ACK creates one.
-    Times are nonnegative Unix seconds; the deadline is exclusive. The return
+    Both source and work bases must be exact and present; historical receipts
+    missing work_base cannot satisfy strict correlation. prior_outcome is the
+    current caller-authoritative state, not an optional default. Times are
+    nonnegative Unix seconds; the deadline is exclusive. The return
     contains no challenge, raw body, author or instructions for side effects.
     """
     validate_manifest(manifest, expected_base=expected_base)
+    _same(expected_work_base, WORK_BASE, "expected_work_base")
     _one(participant, _ROSTER, "expected_participant")
     _need(participant != "D1", "expected_participant")
     _same(observed_project, PROJECT, "observed_project")
@@ -248,11 +263,12 @@ def validate_ack(manifest, ack, *, expected_base, expected_event, expected_chall
     _one(prior_outcome, ("pending", "unknown", "expired", "blocked", "cancelled",
                          "revoked", "correlated"), "prior_outcome")
 
-    _keys(ack, ("id", "event", "challenge", "base", "participant", "mailbox",
-                "reply_pr", "outcome"), "ack_schema")
+    _keys(ack, ("id", "event", "challenge", "base", "work_base", "participant",
+                "mailbox", "reply_pr", "outcome"), "ack_schema")
     _token(ack["id"], "receipt_id")
     for field, expected in (("event", expected_event), ("challenge", expected_challenge),
-                            ("base", expected_base), ("participant", participant),
+                            ("base", expected_base), ("work_base", expected_work_base),
+                            ("participant", participant),
                             ("mailbox", _ROSTER[participant][0]), ("reply_pr", reply_pr)):
         _same(ack[field], expected, "ack_" + field)
     _one(ack["outcome"], ("ack", "unknown"), "ack_outcome")
@@ -269,7 +285,7 @@ def validate_ack(manifest, ack, *, expected_base, expected_event, expected_chall
     else:
         status, reason = "correlated", "matched"
     return {"round": ROUND, "project": PROJECT, "base": SOURCE_BASE,
-            "event": expected_event, "participant": participant,
+            "work_base": WORK_BASE, "event": expected_event, "participant": participant,
             "mailbox": _ROSTER[participant][0], "reply_pr": observed_pr,
             "status": status, "reason": reason, "evidence_kind": "transport_only",
             "receipt_id": ack["id"], "fingerprint": fp, **_flags()}
