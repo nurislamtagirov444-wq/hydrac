@@ -312,9 +312,16 @@ def install_live_fixture(driver, snapshot):
     # Installed before any page script on every normal navigation. All application fetches
     # are captured; only the two exact documented read-only endpoints can return data.
     # Hold the first request until the test has observed the busy state in both views.
+    # The disposable runner has only loopback, which Chrome may report as offline even
+    # after CDP network emulation. Model online availability only inside this synthetic
+    # public-fixture document; never alter navigator.onLine in the legacy offline run.
+    driver.cdp("Page.enable", {})
     driver.cdp("Page.addScriptToEvaluateOnNewDocument", {"source": (
         "(() => {const snap="+json.dumps(snapshot, ensure_ascii=True)+";"
-        "const s=window.__hqLiveFixture={requests:[],hold:true,release:null,fail:false};"
+        "const s=window.__hqLiveFixture={requests:[],hold:true,release:null,fail:false,"
+        "nativeOnlineAtInjection:navigator.onLine,onlineOverride:false};"
+        "try{Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});"
+        "s.onlineOverride=navigator.onLine===true;}catch{}"
         "const root='https://api.github.com/repos/nurislamtagirov444-wq/hydrac/commits/ssfx-current';"
         "const raw='https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/'+snap.source.revision+'/coordination/task-journal.json';"
         "window.fetch=(u,o={})=>{"
@@ -370,9 +377,29 @@ def live_refresh_smoke(app, canonical, output, browser, driver_binary):
         def requests():
             return driver.evaluate("return window.__hqLiveFixture.requests")
 
+        def startup_diagnostic():
+            # Only fixture harness flags, count, document state, and bounded visible
+            # local application notices. No URLs, response body, private data or secrets.
+            return json.dumps(driver.evaluate(
+                "const s=window.__hqLiveFixture;return {online:navigator.onLine,"
+                "fixtureInstalled:!!s,nativeOnlineAtInjection:s?.nativeOnlineAtInjection??null,"
+                "onlineOverride:s?.onlineOverride??null,readyState:document.readyState,"
+                "requestCount:s?.requests?.length??null,held:typeof s?.release==='function',"
+                "ownerStatus:(document.getElementById('owner-notification')?.textContent||'').slice(0,200),"
+                "technicalStatus:(document.getElementById('notification')?.textContent||'').slice(0,200)};"
+            ),ensure_ascii=True,sort_keys=True)
+
         def wait_startup():
-            wait_until(lambda:driver.evaluate("return typeof window.__hqLiveFixture?.release==='function'"),
-                       message="startup did not issue one automatic public refresh")
+            try:
+                wait_until(lambda:driver.evaluate("return !!window.__hqLiveFixture"),
+                           seconds=3,message="startup fixture injection missing")
+                require(driver.evaluate("return window.__hqLiveFixture.onlineOverride===true && navigator.onLine===true"),
+                        "synthetic online state not installed")
+                wait_until(lambda:driver.evaluate("return typeof window.__hqLiveFixture?.release==='function'"),
+                           message="startup did not issue one automatic public refresh")
+            except AssertionError as exc:
+                raise AssertionError(str(exc)+"; synthetic startup diagnostic: "+startup_diagnostic()) from exc
+            print("LIVE01_HQ_ONLINE_FIXTURE "+startup_diagnostic(),flush=True)
             require(requests()==expected[:1],"startup sent unexpected or duplicate requests")
             require(driver.evaluate("return ['owner-refresh','refresh-btn'].every(id=>document.getElementById(id).disabled)"),
                     "both owner and technical refresh must be disabled while the startup operation is pending")
