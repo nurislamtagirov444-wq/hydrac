@@ -176,6 +176,10 @@ def execute(a):
         raise Error('unknown action')
     finally:st.close()
 def main(argv=None):
+    if argv is None:argv=sys.argv[1:]
+    if argv and argv[0]=='fx':
+        from .fx_cli import fx_main
+        return fx_main(argv[1:])
     try:
         v=execute(arguments(argv));print(json.dumps(v,ensure_ascii=True));return 0
     except (ValueError,TypeError,OSError,sqlite3.Error,KeyError,RuntimeError) as e:

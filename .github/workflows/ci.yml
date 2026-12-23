@@ -19,10 +19,14 @@ jobs:
           uname -sm
           python3 --version
           git --version
+      - name: Install pinned FX authentication-test dependencies
+        run: |
+          python3 -m venv .fx-test-venv
+          .fx-test-venv/bin/python -m pip install --disable-pip-version-check -r requirements-fx.txt
       - name: Offline acceptance against disposable local repositories
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+        run: .fx-test-venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
       - name: Build and verify entry point
         run: |
           python3 build.py

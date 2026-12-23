@@ -42,3 +42,32 @@ class AccountAuth(unittest.TestCase):
             with Store(Path(d)/'state') as st:
                 st.save('one','oaiapp_A','a',{'iss':'https://auth.openai.com','sub':'a','client_id':'oaiapp_A','access_token':'fake','scopes':['openid'],'expires_at':int(time.time())+600})
                 with self.assertRaises(StoreError):st.read_usable('one')
+
+    def test_signed_id_token_checks_identity_nonce_and_audience(self):
+        import jwt
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from agentdesk.account_auth import verify_id
+        signer=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        keys=Mock(); keys.get_signing_key_from_jwt.return_value=SimpleNamespace(key=signer.public_key())
+        now=int(time.time()); claims=dict(iss='https://auth.openai.com',aud='oaiapp_A',iat=now,exp=now+120,nonce='n',sub='s')
+        def check(changes):return verify_id(jwt.encode(dict(claims,**changes),signer,algorithm='RS256',headers={'kid':'synthetic'}),'oaiapp_A','n','s',keys)
+        self.assertEqual(check({}),'s')
+        for change in ({'iss':'urn:other'},{'aud':'other'},{'exp':now-2},{'nonce':'wrong'},{'sub':'other'},{'aud':['oaiapp_A','other'],'azp':'other'}):
+            with self.subTest(change=change),self.assertRaises(AuthError):check(change)
+    def test_rotating_refresh_once_and_unknown_not_retried(self):
+        from agentdesk.account_auth import obtain_session
+        with tempfile.TemporaryDirectory() as d:
+            with Store(Path(d)/'state') as st, st.lock('alpha'):
+                old={'iss':'https://auth.openai.com','sub':'a','client_id':'oaiapp_A','access_token':'old-token','refresh_token':'old-refresh','scopes':['resource.invoke','chatgpt.tokens.use.direct'],'expires_at':0}
+                st.save('alpha','oaiapp_A','a',old)
+                new={'access_token':'new-token','refresh_token':'new-refresh','token_type':'bearer','expires_in':600}
+                with patch('agentdesk.account_auth.token_exchange',return_value=new) as req:
+                    self.assertEqual(obtain_session(st,'alpha')['access_token'],'new-token')
+                    self.assertEqual(obtain_session(st,'alpha')['refresh_token'],'new-refresh');req.assert_called_once()
+                st.save('alpha','oaiapp_A','a',old)
+                with patch('agentdesk.account_auth.token_exchange',side_effect=AuthError('unknown outcome')) as req:
+                    with self.assertRaises(AuthError):obtain_session(st,'alpha')
+                    with self.assertRaises(AuthError):obtain_session(st,'alpha')
+                    req.assert_called_once()

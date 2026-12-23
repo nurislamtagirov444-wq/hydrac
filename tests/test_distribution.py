@@ -18,7 +18,7 @@ class Distribution(unittest.TestCase):
         cls.stage = Path(tmp.name) / 'source'
         cls.stage.mkdir()
         root = Path(__file__).resolve().parents[1]
-        inputs = [root/'build.py', *root.glob('*.md'), *root.glob('agentdesk/*.py'),
+        inputs = [root/'build.py', root/'requirements-fx.txt', *root.glob('*.md'), *root.glob('agentdesk/*.py'),
                   *root.glob('tests/test_*.py'), *root.glob('.github/workflows/*.yml')]
         for p in inputs:
             target = cls.stage/p.relative_to(root)
