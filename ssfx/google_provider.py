@@ -4,7 +4,7 @@ The transport is an injected in-memory callable. Evidence in its return
 value is fixture data, never proof of a real Google invocation.
 """
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 MODEL = "gemini-4-neon"
 LEVELS = frozenset({"low", "medium", "high", "xhigh"})
@@ -12,26 +12,60 @@ PROVIDER = "google"
 MAX_PROMPT_BYTES = 32768
 MAX_RESPONSE_BYTES = 131072
 
+_UNREPORTED_REASONS = frozenset({
+    "unverified", "malformed_envelope", "unexpected_transport", "malformed_status",
+    "quota_limited", "transport_refused", "malformed_response",
+    "model_version_missing_or_invalid", "effective_effort_unattestable",
+    "transport_timeout", "transport_error",
+})
+_MATCHED_RESPONSE_REASONS = frozenset({
+    "blocked_prompt", "missing_candidate", "incomplete_or_filtered",
+    "malformed_candidate", "missing_final_text", "effective_effort_unattested",
+})
+
 
 @dataclass(frozen=True)
 class GoogleEvidence:
     requested_model: str
     requested_effort: str
     reported_model_version: str | None = None
-    reported_effort: str | None = None
+    reported_effort: str | None = field(default=None, init=False)
     response_id_present: bool = False
     model_match: bool | None = None
-    effort_match: bool | None = None
-    status: str = "blocked"
+    effort_match: bool | None = field(default=None, init=False)
+    status: str = field(default="blocked", init=False)
     reason: str = "unverified"
-    verification: str = "unverified"
-    identity_attested: bool = False
-    verified_live: bool = False
-    evidence_kind: str = "synthetic_fixture"
+    verification: str = field(default="unverified", init=False)
+    identity_attested: bool = field(default=False, init=False)
+    verified_live: bool = field(default=False, init=False)
+    evidence_kind: str = field(default="synthetic_fixture", init=False)
+
+    def __post_init__(self):
+        if (type(self.requested_model) is not str or self.requested_model != MODEL
+                or type(self.requested_effort) is not str or self.requested_effort not in LEVELS):
+            raise ValueError("unsupported exact fixture route")
+        if type(self.reason) is not str:
+            raise ValueError("invalid fixture reason")
+        if self.reason in _UNREPORTED_REASONS:
+            expected_model, expected_match, expected_id = None, None, False
+        elif self.reason == "model_version_mismatch":
+            expected_model, expected_match, expected_id = None, False, False
+        elif self.reason == "response_id_missing":
+            expected_model, expected_match, expected_id = MODEL, True, False
+        elif self.reason in _MATCHED_RESPONSE_REASONS:
+            expected_model, expected_match, expected_id = MODEL, True, True
+        else:
+            raise ValueError("invalid fixture reason")
+        model_matches = (self.reported_model_version is None if expected_model is None
+                         else type(self.reported_model_version) is str
+                         and self.reported_model_version == expected_model)
+        if (not model_matches or self.model_match is not expected_match
+                or self.response_id_present is not expected_id):
+            raise ValueError("inconsistent fixture metadata")
 
 
 def build_fixture_request(model, effort, prompt, *, max_output_tokens=256):
-    if model != MODEL or type(model) is not str:
+    if type(model) is not str or model != MODEL:
         raise ValueError("unsupported exact model identifier")
     if type(effort) is not str or effort not in LEVELS:
         raise ValueError("unsupported explicit thinking level")
