@@ -1,6 +1,7 @@
 """Local deterministic relay tests; no accounts, providers, network or CI calls."""
 import concurrent.futures
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -101,6 +102,52 @@ class RelayTest(unittest.TestCase):
         self.assertEqual((snap["unverified_deliveries"], snap["accepted_events"], snap["tasks"]),
                          (1, 0, 0))
         self.assertNotIn(digest, json.dumps(snap))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX mode preflight; Windows ACL is host responsibility")
+    def test_existing_broad_file_and_writable_parent_rejected(self):
+        unsafe = Path(self.temp.name) / "broad.db"
+        unsafe.write_bytes(b"fixture")
+        unsafe.chmod(0o666)
+        with self.assertRaises(InvalidEvent):
+            RelayStore(unsafe, ROSTER, REPO)
+        self.assertEqual(unsafe.read_bytes(), b"fixture")
+        self.assertFalse(Path(str(unsafe) + "-wal").exists())
+        shared = Path(self.temp.name) / "shared"
+        shared.mkdir()
+        shared.chmod(0o777)
+        with self.assertRaises(InvalidEvent):
+            RelayStore(shared / "events.db", ROSTER, REPO)
+        self.assertFalse((shared / "events.db").exists())
+
+    def test_existing_symlink_target_is_not_opened(self):
+        alias = Path(self.temp.name) / "alias.sqlite"
+        before = self.store.snapshot()
+        try:
+            alias.symlink_to(self.path)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation unavailable")
+        with self.assertRaises(InvalidEvent):
+            RelayStore(alias, ROSTER, REPO)
+        self.assertTrue(alias.is_symlink())
+        self.assertEqual(self.store.snapshot(), before)
+
+    def test_transport_source_labels_are_opaque_not_addresses(self):
+        for label in ("person@example.invalid", "https://example.invalid/a"):
+            with self.subTest(label=label), self.assertRaises(InvalidEvent):
+                self.store.record_untrusted("delivery", "3"*64, label)
+        self.assertTrue(self.store.record_untrusted("delivery", "3"*64, "mailbox-a"))
+        self.assertEqual(self.store.snapshot()["unverified_deliveries"], 1)
+
+    def test_block_resume_remains_report_not_runtime_authorization(self):
+        self.store.append("trusted-coord", event("assign"))
+        self.store.append("trusted-worker", event("start"))
+        self.store.append("trusted-lead", event("ack", "block", kind="block", status="blocked"))
+        self.store.append("trusted-worker", event("start", "reported-resume"))
+        snap = self.store.snapshot()
+        self.assertEqual(snap["states"], {"running": 1})
+        self.assertEqual(snap["workers_reported_started"], 1)
+        self.assertEqual(snap["runtime_verified_workers"], 0)
+        self.assertEqual(snap["runtime_verified_tasks"], 0)
 
     def test_reopening_with_different_authorization_fails_closed(self):
         self.store.append("trusted-coord", event("assign"))
