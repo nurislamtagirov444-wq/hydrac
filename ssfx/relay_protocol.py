@@ -19,6 +19,7 @@ from types import MappingProxyType
 from contextlib import contextmanager, closing
 
 from .coordination import InvalidEvent, Ledger, SHA, TASK, parse_event
+from .delivery_contract import DeliveryIntent, validate_intent, validate_receipt
 
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}\Z")
 DELIVERY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
@@ -80,6 +81,17 @@ class RelayStore:
             db.execute("""CREATE TABLE IF NOT EXISTS ssfx_relay_unverified (
                 source TEXT NOT NULL, delivery TEXT NOT NULL, digest TEXT NOT NULL,
                 PRIMARY KEY(source, delivery))""")
+            # Strict delivery metadata is separate from report-only reducer events,
+            # but uses this same manifest-bound database and transaction.
+            db.execute("""CREATE TABLE IF NOT EXISTS ssfx_relay_deliveries (
+                operation TEXT PRIMARY KEY, intent_digest TEXT NOT NULL,
+                nonce_digest TEXT NOT NULL UNIQUE, owner_task INTEGER NOT NULL,
+                task_id TEXT NOT NULL, claim_source TEXT NOT NULL, receipt_source TEXT NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('claimed','delivered','observed','unknown','definitive_non_execution')),
+                UNIQUE(owner_task, task_id))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS ssfx_relay_delivery_receipts (
+                operation TEXT NOT NULL, outcome TEXT NOT NULL, receipt_digest TEXT NOT NULL,
+                PRIMARY KEY(operation,outcome))""")
             db.execute("INSERT OR IGNORE INTO ssfx_relay_config(id,manifest) VALUES(1,?)", (self._manifest,))
             self._check_manifest(db)
 
@@ -187,6 +199,95 @@ class RelayStore:
             db.execute("INSERT INTO ssfx_relay_unverified(source,delivery,digest) VALUES(?,?,?)",
                        (source_label, delivery_id, payload_digest))
             return True
+
+    def _delivery_source(self, intent):
+        """Only explicit manifest-bound source mapping; not a shared account assertion."""
+        _check(type(intent) is DeliveryIntent, "validated delivery intent required")
+        p = self.roster.get(intent.host_id)
+        _check(p is not None and p[0] == intent.recipient and p[2] in {"lead", "worker"},
+               "unconfigured delivery recipient/host")
+        return intent.host_id
+
+    def claim_delivery(self, raw_intent, journal, *, trusted_source):
+        """Reserve one logical subtask before any possible external attempt.
+
+        The caller supplies the authorized current journal and authenticated
+        coordinator principal. A claim is local metadata, not permission to
+        perform an external action. A repeated claim NEVER requests a resend.
+        Even known non-execution does not automatically reopen the logical slot.
+        """
+        p = self.roster.get(trusted_source) if type(trusted_source) is str else None
+        _check(p is not None and p[2] == "coordinator", "coordinator delivery claim required")
+        intent = validate_intent(raw_intent, journal)
+        host = self._delivery_source(intent)
+        record = (intent.sha256, intent.nonce_sha256, intent.owner_task, intent.task_id,
+                  trusted_source, host)
+        with self._tx(write=True) as db:
+            self._check_manifest(db)
+            prior = db.execute("""SELECT intent_digest,nonce_digest,owner_task,task_id,claim_source,receipt_source
+                               FROM ssfx_relay_deliveries WHERE operation=?""",
+                               (intent.operation_id,)).fetchone()
+            if prior is not None:
+                _check(prior == record, "delivery operation collision")
+                return False
+            reused = db.execute("""SELECT 1 FROM ssfx_relay_deliveries
+                                  WHERE nonce_digest=? OR (owner_task=? AND task_id=?)""",
+                                (intent.nonce_sha256, intent.owner_task, intent.task_id)).fetchone()
+            _check(reused is None, "delivery nonce or logical task already reserved")
+            count = db.execute("SELECT count(*) FROM ssfx_relay_deliveries").fetchone()[0]
+            _check(count < MAX_ACCEPTED, "strict delivery capacity")
+            db.execute("""INSERT INTO ssfx_relay_deliveries
+                         (operation,intent_digest,nonce_digest,owner_task,task_id,claim_source,receipt_source,state)
+                         VALUES(?,?,?,?,?,?,?,'claimed')""", (intent.operation_id, *record))
+            return True
+
+    def record_delivery_receipt(self, intent, raw_receipt, *, trusted_source, observed_binding):
+        """Record a host-bound receipt; does not establish worker runtime or send anything.
+
+        Late exact observations may settle unknown; claimed/unknown operations
+        cannot be reassigned by this API. Host authenticates principal and
+        independently obtains observed binding; a caller must not trust raw fields.
+        """
+        host = self._delivery_source(intent)
+        _check(type(trusted_source) is str and trusted_source == host, "delivery source mismatch")
+        rec = validate_receipt(intent, raw_receipt, trusted_source=trusted_source,
+                               observed_binding=observed_binding)
+        outcome = rec["status"]
+        digest = hashlib.sha256(_json(rec).encode("utf-8")).hexdigest()
+        with self._tx(write=True) as db:
+            self._check_manifest(db)
+            row = db.execute("""SELECT intent_digest,receipt_source,state
+                               FROM ssfx_relay_deliveries WHERE operation=?""",
+                             (intent.operation_id,)).fetchone()
+            _check(row is not None and row[:2] == (intent.sha256, host), "delivery claim mismatch")
+            prior = db.execute("""SELECT receipt_digest FROM ssfx_relay_delivery_receipts
+                                 WHERE operation=? AND outcome=?""",
+                               (intent.operation_id, outcome)).fetchone()
+            if prior is not None:
+                _check(prior == (digest,), "delivery receipt collision")
+                return False
+            allowed = {
+                "claimed": {"delivered", "observed", "unknown", "definitive_non_execution"},
+                "delivered": {"observed", "unknown"},
+                "unknown": {"observed", "definitive_non_execution"},
+                "observed": set(),
+                "definitive_non_execution": set(),
+            }
+            _check(outcome in allowed[row[2]], "invalid delivery state transition")
+            db.execute("INSERT INTO ssfx_relay_delivery_receipts(operation,outcome,receipt_digest) VALUES(?,?,?)",
+                       (intent.operation_id, outcome, digest))
+            db.execute("UPDATE ssfx_relay_deliveries SET state=? WHERE operation=?",
+                       (outcome, intent.operation_id))
+            return True
+
+    def delivery_state(self, operation_id):
+        """Local journal projection only; None means no matching reservation."""
+        _check(type(operation_id) is str and DELIVERY.fullmatch(operation_id), "invalid operation")
+        with self._tx() as db:
+            self._check_manifest(db)
+            row = db.execute("SELECT state FROM ssfx_relay_deliveries WHERE operation=?",
+                             (operation_id,)).fetchone()
+            return row[0] if row is not None else None
 
     def snapshot(self):
         """Redacted, consistent snapshot, never returns task bodies or identities."""
