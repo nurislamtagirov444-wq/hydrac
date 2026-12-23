@@ -1,8 +1,11 @@
 """Evaluate *reported*, sanitized Docker MCP prerequisites without probing a host.
 
 Run: python -m ssfx.docker_mcp_doctor < snapshot.json
-Only a fixed-schema JSON document is accepted. No Docker commands, network,
-credential lookup, file arguments, or provider imports. No dispatch capability.
+Only a fixed-schema JSON document is accepted. Component labels describe the
+reported probes, not global installations or catalog membership. No Docker
+commands, network, credential lookup, file arguments or provider imports. No
+dispatch capability. The stdin read is byte-bounded, not time-bounded: callers
+must supply finite input and close stdin under their own deadline.
 """
 
 import json
@@ -33,6 +36,7 @@ def _result(status, reasons):
         "gateway_status": "blocked",
         "gateway_reasons": ["upstream_archived_no_supported_release_verified"],
         "dispatch_allowed": False,
+        "compatibility_verified": False,
         "live_verified": False,
     }
 
@@ -66,7 +70,11 @@ def _valid(s):
 
 
 def assess(snapshot):
-    """Classify a snapshot, not the host. Never authorize a gateway or workload."""
+    """Classify a snapshot, not the host or catalog.
+
+    Complete observations do not verify compatibility, support policy or live
+    readiness. Never authorize a gateway or workload.
+    """
     if not _valid(snapshot):
         return _unknown("invalid_snapshot")
     blocked, uncertain = [], []
@@ -99,7 +107,7 @@ def assess(snapshot):
         return _result("blocked", blocked + uncertain)
     if uncertain:
         return _result("unknown", uncertain)
-    return _result("supported", ["local_linux_prerequisites_reported"])
+    return _result("reported_complete", ["local_linux_prerequisites_reported"])
 
 
 def _unique_pairs(pairs):
@@ -130,7 +138,11 @@ def parse_snapshot(raw):
 
 
 def main(argv=None):
-    """Read one bounded snapshot. Exit 1: gateway gated; 2: invalid input."""
+    """Read a byte-bounded snapshot; no internal wall-clock timeout.
+
+    The caller must supply finite, closed stdin under an external deadline.
+    Exit 1: gateway gated; 2: invalid input.
+    """
     argv = sys.argv[1:] if argv is None else argv
     if argv:
         result = _unknown("unexpected_arguments")
