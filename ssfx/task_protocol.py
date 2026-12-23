@@ -3,6 +3,8 @@ import hashlib
 import json
 import re
 
+from .coordination import portable_repo_path, text_is_safe
+
 REPO = "nurislamtagirov444-wq/hydrac"
 TOOLS = frozenset({"read_refs", "inspect_artifacts", "check_evidence"})
 STATES = {"completed","partial","blocked","failed","cancelled","unknown","simulated"}
@@ -23,11 +25,8 @@ def _shape(v, required, optional=()):
 def _text(v, limit, multiline=False):
     _ok(type(v) is str and 0 < len(v) <= limit and v.strip(), "empty or oversized text")
     _ok(len(v.encode("utf-8")) <= limit, "UTF-8 byte budget exceeded")
-    _ok(all((ord(c) >= 32 and not 127 <= ord(c) <= 159) or
-            (multiline and c in "\n\r\t") for c in v), "control characters not allowed")
-    _ok(not any(ord(c) in (0x061c,0x200e,0x200f) or 0x202a <= ord(c) <= 0x202e
-                or 0x2066 <= ord(c) <= 0x2069 or ord(c) in (0x200b,0xfeff) for c in v),
-        "concealed direction or invisible marker")
+    _ok(text_is_safe(v, "\n\r\t" if multiline else ""),
+        "control characters or concealed markers not allowed")
     return v
 
 
@@ -65,8 +64,7 @@ def _refs(rows):
             _ok(r["repo"] == REPO, "cross-repository ref")
             _ok(type(r["commit"]) is str and re.fullmatch(r"[a-f0-9]{40}",r["commit"]), "full Git commit required")
             path = _text(r["path"],512)
-            _ok(not any(x in (".","..","") for x in path.split("/")) and
-                not any(c in path for c in "\\:?#"), "unsafe repository-relative path")
+            _ok(portable_repo_path(path), "unsafe repository-relative path")
             out.append({"id":_id(r["id"]),"repo":REPO,"commit":r["commit"],"path":path})
     _unique([r["id"] for r in out])
     return out
