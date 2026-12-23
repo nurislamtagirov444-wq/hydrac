@@ -1,0 +1,192 @@
+"""Local-only FX companion. Run python -m agentdesk.mobile_bridge --help."""
+import argparse
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import stat
+import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+class Failure(Exception):
+    def __init__(self,status,code):self.status,self.code=status,code
+
+def require(condition,status=400,code='invalid_request'):
+    if not condition:raise Failure(status,code)
+
+def account_send(p,alias,model,effort,prompt):
+    effort=None if effort=='default' else effort
+    if p=='gemini':
+        from .google_profiles import GoogleProfiles
+        profiles=GoogleProfiles()
+        with profiles.lock(alias) as folder:
+            return profiles.backend(folder).send(model,effort,prompt,confirmed=True)
+    from .account_store import Store
+    from .account_auth import obtain_session
+    from .account_chat import AccountChat
+    with Store() as store,store.lock(alias):
+        session=obtain_session(store,alias)
+        client=AccountChat(session['access_token'],session['scopes'])
+        return client.chat(model,effort,[{'role':'user','content':prompt}],approve_usage=True)
+
+DEMO=[('chatgpt','default','demo-chatgpt','default'),('gemini','default','demo-gemini','default')]
+
+class Bridge:
+    def __init__(self,db,routes=(),sender=account_send):
+        self.mode='live' if routes else 'demo'
+        self.routes=tuple(sorted(set(routes or DEMO)))
+        self.db,self.sender=db,sender
+        db.execute('PRAGMA synchronous=FULL')
+        db.execute('CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, digest TEXT NOT NULL, answer TEXT)')
+        db.commit()
+
+    def providers(self):
+        return {'mode':self.mode,'providers':[{'id':p,'profile':a} for p,a in sorted({r[:2] for r in self.routes})]}
+
+    def models(self,provider,profile):
+        models={}
+        for p,a,m,e in self.routes:
+            if (p,a)==(provider,profile):models.setdefault(m,[]).append(e)
+        require(bool(models),404,'profile_not_configured')
+        return {'mode':self.mode,'models':[{'id':m,'efforts':es} for m,es in models.items()]}
+
+    def send(self,key,body):
+        try:
+            u=uuid.UUID(key);require(u.version==4 and str(u)==key)
+        except (ValueError,TypeError,AttributeError):raise Failure(400,'invalid_request_id') from None
+        fields={'provider','profile','model','effort','prompt','allow_live','max_turns'}
+        require(type(body) is dict and fields <= body.keys() <= fields|{'request_id'})
+        require(body.get('request_id',key)==key)
+        route=tuple(body[k] for k in ('provider','profile','model','effort'))
+        require(all(isinstance(x,str) for x in route) and route in self.routes,403,'route_not_allowed')
+        prompt=body['prompt']
+        require(isinstance(prompt,str) and prompt.strip() and len(prompt.encode('utf-8'))<=8192)
+        require(type(body['max_turns']) is int and body['max_turns']==1 and type(body['allow_live']) is bool)
+        require(self.mode=='demo' or body['allow_live'],403,'explicit_live_consent_required')
+        payload=[self.mode,list(route),prompt,body['allow_live'],1]
+        digest=hashlib.sha256(json.dumps(payload,ensure_ascii=True,separators=(',',':')).encode()).hexdigest()
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            row=self.db.execute('SELECT digest,answer FROM calls WHERE id=?',(key,)).fetchone()
+            if row:
+                require(hmac.compare_digest(row[0],digest),409,'idempotency_conflict')
+                require(row[1] is not None,409,'outcome_unknown_do_not_resend')
+                return json.loads(row[1])
+            count=self.db.execute('SELECT count(*) FROM calls').fetchone()[0]
+            require(count<4096,507,'local_receipt_store_full')
+            self.db.execute('INSERT INTO calls(id,digest) VALUES(?,?)',(key,digest))
+        try:
+            result=self.sender(*route,prompt) if self.mode=='live' else 'DEMO: no account contacted.'
+            if isinstance(result,dict):
+                receipt={k:result[k] for k in ('requested_model','requested_effort','reported_model','reported_effort','reported_model_version','model_match','effort_match','effort_attested') if k in result}
+                text=result.get('text')
+            else:
+                receipt={};text=result
+            if not isinstance(text,str) or len(text.encode('utf-8'))>65536:raise ValueError('invalid reply')
+            reply={'mode':self.mode,'status':'done','text':text,'receipt':receipt}
+            with self.db:self.db.execute('UPDATE calls SET answer=? WHERE id=?',(json.dumps(reply,ensure_ascii=True),key))
+        except Exception:raise Failure(502,'outcome_unknown_do_not_resend') from None
+        return reply
+
+def unique(pairs):
+    value={}
+    for key,item in pairs:
+        require(key not in value);value[key]=item
+    return value
+
+class Handler(BaseHTTPRequestHandler):
+    timeout=8
+    server_version='FX'
+    sys_version=''
+    def log_message(self,*args):pass
+    def reply(self,status,data):
+        raw=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type','application/json; charset=utf-8')
+        self.send_header('Content-Length',str(len(raw)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Connection','close')
+        self.end_headers()
+        if self.command!='HEAD':self.wfile.write(raw)
+        self.close_connection=True
+
+    def serve(self):
+        try:
+            auth=self.headers.get_all('Authorization') or []
+            expected=('Bearer '+self.server.token).encode()
+            require(len(auth)==1 and hmac.compare_digest(auth[0].encode(),expected),401,'unauthorized')
+            require(not self.headers.get_all('Origin'),403,'browser_origin_rejected')
+            host=self.headers.get_all('Host') or []
+            port=self.server.server_port
+            require(len(host)==1 and host[0] in ('127.0.0.1:'+str(port),'localhost:'+str(port)),403,'invalid_local_host')
+            require(not self.headers.get_all('Transfer-Encoding') and not self.headers.get_all('Content-Encoding'))
+            require(len(self.path)<=2048 and self.path.startswith('/') and not self.path.startswith('//'))
+            url=urlsplit(self.path);b=self.server.bridge
+            if self.command=='GET' and url.path=='/v1/providers' and not url.query:out=b.providers()
+            elif self.command=='GET' and url.path=='/v1/models':
+                q=parse_qs(url.query,strict_parsing=True,max_num_fields=2)
+                require(set(q)=={'provider','profile'} and all(len(v)==1 for v in q.values()))
+                out=b.models(q['provider'][0],q['profile'][0])
+            elif self.command=='POST' and url.path=='/v1/send' and not url.query:
+                require(self.headers.get_content_type()=='application/json',415,'expected_json')
+                lengths=self.headers.get_all('Content-Length') or []
+                require(len(lengths)==1 and re.fullmatch(r'[0-9]{1,6}',lengths[0]))
+                n=int(lengths[0]);require(0<n<=32768,413,'body_too_large')
+                ids=self.headers.get_all('Idempotency-Key') or []
+                require(len(ids)==1,400,'idempotency_key_required')
+                raw=self.rfile.read(n);require(len(raw)==n)
+                body=json.loads(raw.decode('utf-8'),object_pairs_hook=unique)
+                out=b.send(ids[0],body)
+            else:raise Failure(404,'unknown_endpoint')
+            status=200
+        except Failure as err:status,out=err.status,{'error':err.code}
+        except (ValueError,TypeError,RecursionError):status,out=400,{'error':'invalid_request'}
+        except (OSError,sqlite3.Error):status,out=503,{'error':'local_service_unavailable'}
+        self.reply(status,out)
+    do_GET=do_POST=do_HEAD=do_OPTIONS=do_PUT=do_DELETE=do_PATCH=do_TRACE=serve
+    def __getattr__(self,name):
+        if name.startswith('do_'):return self.serve
+        raise AttributeError(name)
+
+def secure_file(p):
+    s=p.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_mode & 0o077 or s.st_uid!=os.getuid() or s.st_nlink!=1:raise ValueError('insecure state file')
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='Linux loopback bridge; DEMO unless both --allow-live and --route are given. HTTPS only through a private, authenticated owner proxy. Set upstream Host to 127.0.0.1:<port>.')
+    parser.add_argument('--port',type=int,default=8790)
+    parser.add_argument('--state',type=Path,default=Path.home()/'.agentdesk-mobile')
+    parser.add_argument('--allow-live',action='store_true')
+    parser.add_argument('--route',action='append',default=[],metavar='PROVIDER:PROFILE:MODEL:EFFORT')
+    a=parser.parse_args(argv);os.umask(0o077)
+    if a.allow_live!=bool(a.route) or len(a.route)>64 or not 1<=a.port<=65535:parser.error('specify --allow-live and exact --route together; valid port required')
+    routes=[]
+    for raw in a.route:
+        r=tuple(raw.split(':'))
+        if len(r)!=4 or r[0] not in ('chatgpt','gemini') or not all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}',v) for v in r[1:]):parser.error('invalid --route')
+        routes.append(r)
+    a.state.mkdir(mode=0o700,parents=True,exist_ok=True)
+    s=a.state.lstat()
+    if not stat.S_ISDIR(s.st_mode) or s.st_mode&0o077 or s.st_uid!=os.getuid():parser.error('state directory must be owned by you and mode 0700')
+    token=a.state/'pairing-token';receipt=a.state/'receipts.sqlite3'
+    try:
+        with token.open('x') as out:out.write(secrets.token_urlsafe(32)+'\n')
+    except FileExistsError:pass
+    secure_file(token)
+    if os.path.lexists(receipt):secure_file(receipt)
+    token_value=token.read_text(encoding='ascii').strip()
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}',token_value):parser.error('invalid private pairing-token file')
+    db=sqlite3.connect(receipt)
+    try:
+        with HTTPServer(('127.0.0.1',a.port),Handler) as http:
+            http.token=token_value;http.bridge=Bridge(db,routes)
+            print('FX '+http.bridge.mode+' on loopback port '+str(a.port)+'; pairing secret is in your private state directory.',flush=True)
+            http.serve_forever()
+    finally:db.close()
+
+if __name__=='__main__':main()

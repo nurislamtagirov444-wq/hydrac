@@ -2,7 +2,7 @@ name: AgentDesk Linux acceptance
 on:
   workflow_dispatch:
   push:
-    branches: [main, ss-v2-hardening, ss-account-chat]
+    branches: [main, ss-v2-hardening, ss-account-chat, fx-android]
 permissions:
   contents: read
 jobs:

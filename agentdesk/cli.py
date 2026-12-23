@@ -177,6 +177,9 @@ def execute(a):
     finally:st.close()
 def main(argv=None):
     if argv is None:argv=sys.argv[1:]
+    if argv and argv[0]=='mobile-bridge':
+        from .mobile_bridge import main as bridge_main
+        return bridge_main(argv[1:])
     if argv and argv[0]=='fx':
         from .fx_cli import fx_main
         return fx_main(argv[1:])
