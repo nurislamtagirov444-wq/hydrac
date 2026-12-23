@@ -80,6 +80,48 @@ class GoogleUIQueueTests(unittest.TestCase):
         self.rejected("independent_attestation_unavailable", self.q.claim, "strict",
                       {**strict, "catalog_revision": "v1"})
 
+    def test_known_ui_aliases_cannot_enter_config_only_lane(self):
+        self.q.configure("synthetic-config", allow_config_only=True, **self.limits)
+        legacy = {**self.route, "account": "synthetic-config"}
+        for alias in ("studio_ui", "aistudio", "AI-Studio", "ai_studio_ui", "aninexus_ui",
+                      "gemini_ui", "gemini_apps", "Gemini-Web"):
+            with self.subTest(alias=alias):
+                self.rejected("ui_mode_required", self.q.enqueue, "generic",
+                              {**legacy, "provider": alias}, "e"*64, reserve_units=5,
+                              catalog_revision="v1", mode="request_config_verified")
+        # A previous version may already have reserved a UI alias using a generic route.
+        api = {**legacy, "provider": "google"}
+        self.q.enqueue("legacy-a", api, "e"*64, reserve_units=5,
+                       catalog_revision="v1", mode="request_config_verified")
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE gq_job SET provider='aistudio' WHERE id='legacy-a'")
+        self.rejected("ui_mode_required", self.q.claim, "legacy-a",
+                      {**api, "provider": "aistudio", "catalog_revision": "v1"})
+        # The canonical D2 provider is not blocked.
+        self.q.enqueue("legacy-b", api, "f"*64, reserve_units=5,
+                       catalog_revision="v1", mode="request_config_verified")
+        ticket = self.q.claim("legacy-b", {**api, "catalog_revision": "v1"})
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE gq_job SET provider='aninexus_ui' WHERE id='legacy-b'")
+        self.rejected("ui_mode_required", self.q.finish, "legacy-b", ticket["lease"],
+                      outcome="received")
+
+    def test_revocation_blocks_future_claim_but_preserves_inflight_finalization(self):
+        self.allow()
+        self.enqueue()
+        self.q.revoke_ui(self.route["account"])
+        self.assertEqual(self.q.get("ui-1")["state"], "queued")
+        self.rejected("ui_observation_not_authorized", self.claim)
+        self.rejected("ui_observation_not_authorized", self.enqueue)
+        self.allow()
+        lease = self.claim()["lease"]
+        self.q.revoke_ui(self.route["account"])
+        self.assertEqual(self.q.finish_ui("ui-1", lease, outcome="received",
+                         response_present=True, observed_nonce=self.nonce)["state"],
+                         "received_ui_observed")
+        self.rejected("ui_observation_not_authorized", self.enqueue,
+                      self.plan("ui-other", "b"*32))
+
     def test_plan_and_nonce_are_immutable_unique_across_ids(self):
         self.allow()
         first = self.enqueue()
