@@ -84,7 +84,8 @@ class GoogleUIQueueTests(unittest.TestCase):
         self.q.configure("synthetic-config", allow_config_only=True, **self.limits)
         legacy = {**self.route, "account": "synthetic-config"}
         for alias in ("studio_ui", "aistudio", "AI-Studio", "ai_studio_ui", "aninexus_ui",
-                      "gemini_ui", "gemini_apps", "Gemini-Web"):
+                      "gemini_ui", "gemini_apps", "Gemini-Web", "google-ai-studio",
+                      "Google.AI.Studio", "GOOGLE_AI_STUDIO"):
             with self.subTest(alias=alias):
                 self.rejected("ui_mode_required", self.q.enqueue, "generic",
                               {**legacy, "provider": alias}, "e"*64, reserve_units=5,
@@ -94,15 +95,15 @@ class GoogleUIQueueTests(unittest.TestCase):
         self.q.enqueue("legacy-a", api, "e"*64, reserve_units=5,
                        catalog_revision="v1", mode="request_config_verified")
         with sqlite3.connect(self.path) as db:
-            db.execute("UPDATE gq_job SET provider='aistudio' WHERE id='legacy-a'")
+            db.execute("UPDATE gq_job SET provider='google-ai-studio' WHERE id='legacy-a'")
         self.rejected("ui_mode_required", self.q.claim, "legacy-a",
-                      {**api, "provider": "aistudio", "catalog_revision": "v1"})
+                      {**api, "provider": "google-ai-studio", "catalog_revision": "v1"})
         # The canonical D2 provider is not blocked.
         self.q.enqueue("legacy-b", api, "f"*64, reserve_units=5,
                        catalog_revision="v1", mode="request_config_verified")
         ticket = self.q.claim("legacy-b", {**api, "catalog_revision": "v1"})
         with sqlite3.connect(self.path) as db:
-            db.execute("UPDATE gq_job SET provider='aninexus_ui' WHERE id='legacy-b'")
+            db.execute("UPDATE gq_job SET provider='Google.AI.Studio' WHERE id='legacy-b'")
         self.rejected("ui_mode_required", self.q.finish, "legacy-b", ticket["lease"],
                       outcome="received")
 
@@ -121,6 +122,37 @@ class GoogleUIQueueTests(unittest.TestCase):
                          "received_ui_observed")
         self.rejected("ui_observation_not_authorized", self.enqueue,
                       self.plan("ui-other", "b"*32))
+
+    def test_host_recheck_binds_account_and_rejects_revoked_ui_reservation(self):
+        self.allow()
+        plan = self.plan()
+        self.enqueue(plan)
+        lease = self.claim(plan)["lease"]
+
+        def recheck(**changes):
+            args = dict(capabilities=self.cap, config=plan,
+                        observed_account=self.route["account"],
+                        confirmed_payload_sha256=plan.payload_sha256)
+            args.update(changes)
+            return self.q.recheck_ui_reservation("ui-1", lease, **args)
+
+        out = recheck()
+        self.assertIs(out["local_recheck_passed"], True)
+        self.assertIs(out["dispatch_authorized"], False)
+        self.assertNotIn("lease", out)
+        self.rejected("ui_account_mismatch", recheck, observed_account="other-account")
+        self.rejected("capability_mismatch", recheck,
+                      capabilities={**self.cap, "catalog_revision": "v2"})
+        self.rejected("payload_digest_mismatch", recheck,
+                      confirmed_payload_sha256="f"*64)
+        self.q.revoke_ui(self.route["account"])
+        self.rejected("ui_observation_not_authorized", recheck)
+        self.assertEqual(self.q.get("ui-1")["state"], "dispatching")
+        # Receipt finalization can record an already-attempted operation even after revocation.
+        result = self.q.finish_ui("ui-1", lease, outcome="unknown", response_present=False)
+        self.assertEqual(result["state"], "unknown")
+        self.assertIsNone(result["runtime_model"])
+        self.assertIsNone(result["runtime_effort"])
 
     def test_plan_and_nonce_are_immutable_unique_across_ids(self):
         self.allow()

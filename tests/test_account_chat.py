@@ -12,10 +12,17 @@ def cat(slug='fixture-only', levels=('high', 'max', 'ultra')):
     return {'models':[{'slug':slug,'display_name':'Example','visibility':'list','supported_reasoning_levels':[{'effort':v} for v in levels]}, {'slug':'hidden','visibility':'hide'}]}
 def stream(*events):
     return b''.join(b'data: '+json.dumps(x).encode()+b'\r\n\r\n' for x in events)
-END={'type':'response.completed','response':{'status':'completed','model':'fixture-only','reasoning':{'effort':'high'}}}
+def completed(text='hello',model='fixture-only',effort='high',response_id='resp_local',refusal=False):
+    part={'type':'refusal','refusal':text} if refusal else {'type':'output_text','text':text}
+    return {'type':'response.completed','response':{'id':response_id,'status':'completed','model':model,'reasoning':{'effort':effort},'output':[{'id':'msg_local','type':'message','role':'assistant','status':'completed','content':[part]}]},'sequence_number':9}
+CREATED={'type':'response.created','response':{'id':'resp_local'},'sequence_number':0}
+def delta(text='hello',seq=1,kind='output_text',item='msg_local'):
+    return {'type':'response.'+kind+'.delta','item_id':item,'output_index':0,'content_index':0,'sequence_number':seq,'delta':text}
+END=completed()
+GOOD=stream(CREATED,delta(),END)
 class AccountModelChat(unittest.TestCase):
     def setUp(self):
-        self.api=AccountChat(TEST_TOKEN,SCOPES); self.calls=[]; self.catalog=cat(); self.events=stream(END)
+        self.api=AccountChat(TEST_TOKEN,SCOPES); self.calls=[]; self.catalog=cat(); self.events=GOOD
         @contextmanager
         def fake(path, token, body=None):
             self.assertEqual(token,TEST_TOKEN); self.calls.append((path,body))
@@ -40,11 +47,11 @@ class AccountModelChat(unittest.TestCase):
         with self.assertRaises(ChatError):self.ask()
         receipt=self.ask(effort=None);self.assertIsNone(receipt['effort_match']);self.assertNotIn('reasoning',self.calls[-1][1])
     def test_stream_and_exact_request(self):
-        self.events=stream({'type':'response.output_text.delta','delta':'hello'}, {'type':'response.output_text.delta','delta':' world'}, END)
+        self.events=stream(CREATED,delta(),delta(' world',2),completed('hello world'))
         receipt=self.ask();self.assertEqual(receipt['text'],'hello world');self.assertIs(receipt['model_match'],True);self.assertIs(receipt['effort_match'],True)
         self.assertEqual(self.calls[-1],('/v1/responses',{'model':'fixture-only','input':HISTORY,'stream':True,'store':False,'reasoning':{'effort':'high'}}))
     def test_missing_or_changed_attestation_is_not_match(self):
-        self.events=stream({'type':'response.completed','response':{'status':'completed','model':'other'}})
+        self.events=stream(CREATED,delta(),completed(model='other',effort=None))
         r=self.ask();self.assertIs(r['model_match'],False);self.assertIsNone(r['effort_match']);self.assertEqual(sum(p=='/v1/responses' for p,_ in self.calls),1)
     def test_eof_failed_incomplete_and_done_never_mean_success(self):
         for s in [b'',b'data: [DONE]\n\n',stream({'type':'response.failed'}),stream({'type':'response.incomplete'}),stream({'type':'response.output_text.delta','delta':'partial'})]:
@@ -59,3 +66,27 @@ class AccountModelChat(unittest.TestCase):
     def test_hidden_context_and_malformed_history_rejected(self):
         with self.assertRaises(ChatError):self.api.chat('fixture-only','high',[{'role':'system','content':'instructions'}],approve_usage=True)
         self.assertEqual(self.calls,[])
+    def test_completion_must_bind_canonical_nonempty_text(self):
+        for events in [stream(END),stream(CREATED,delta(),completed(response_id='resp_other')),
+                       stream(CREATED,delta(item='msg_other'),END),stream(CREATED,delta('wrong'),END),
+                       stream(CREATED,delta(),delta('again',1),END),
+                       stream(CREATED,completed('')),stream(CREATED,delta(' '),completed(' '))]:
+            self.events=events
+            with self.subTest(events=events),self.assertRaises(ChatError):self.ask()
+    def test_refusal_is_distinct_from_answer(self):
+        self.events=stream(CREATED,delta('no',kind='refusal'),completed('no',refusal=True))
+        self.assertEqual(self.ask()['outcome'],'refused')
+    def test_required_hard_budget_fails_before_network(self):
+        with self.assertRaises(ChatError):
+            self.api.chat('fixture-only','high',HISTORY,approve_usage=True,require_hard_output_budget=True)
+        self.assertEqual(self.calls,[])
+    def test_premature_terminal_and_conflicting_lifecycle_rejected(self):
+        for events in [b'data: [DONE]\n\n'+GOOD,
+                       stream(CREATED)+b'data: [DONE]\n\n'+stream(delta(),END),
+                       stream(CREATED,{'type':'response.in_progress','response':{'id':'other'},'sequence_number':1},delta(seq=2),END),
+                       stream(CREATED,delta(),{'type':'response.output_text.done','item_id':'msg_local','output_index':0,'content_index':0,'sequence_number':2,'text':'wrong'},END)]:
+            self.events=events
+            with self.subTest(events=events),self.assertRaises(ChatError):self.ask()
+    def test_consistent_text_done_passes(self):
+        self.events=stream(CREATED,delta(),{'type':'response.output_text.done','item_id':'msg_local','output_index':0,'content_index':0,'sequence_number':2,'text':'hello'},END)
+        self.assertIs(self.ask()['sse_coherent'],True)

@@ -210,6 +210,50 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(settled["reason"], "definitive_non_execution")
         self.assertFalse(settled["retry_allowed"])
 
+    def test_deadline_projection_persists_rollback_guard_across_restart(self):
+        self.register()
+        self.assertEqual(self.read(now=120)["state"], "unknown")
+        restarted = Watchdog(self.path)
+        self.rejected("clock_rollback", restarted.project, self.key,
+                      journal=self.j, now=110)
+        self.rejected("clock_rollback", restarted.record, self.key, "rollback-auth",
+                      source="monitor", evidence_kind="coordinator_assignment",
+                      evidence_digest=DIGEST, observed_at=110, sequence=110,
+                      occurred_at=110)
+        self.assertEqual(restarted.project(self.key, journal=self.j, now=120)["state"],
+                         "unknown")
+
+    def test_weak_supplement_does_not_block_earlier_exact_readback(self):
+        self.register()
+        self.event("auth", "coordinator_assignment", now=101)
+        self.event("timeout", "ambiguous_outcome", now=102)
+        self.event("weak-later", "self_report", now=119, source=self.key.participant)
+        self.assertEqual(self.read(now=119)["state"], "unknown")
+        self.event("exact-prior-result", "independent_readback", now=120,
+                   occurred_at=110, source="checker")
+        out = self.read(now=120)
+        self.assertEqual(out["state"], "observed")
+        self.assertEqual(out["last_evidence_at"], 110)
+
+    def test_exact_readback_can_settle_unknown_with_pre_timeout_result(self):
+        self.register()
+        self.event("auth", "coordinator_assignment", now=101)
+        self.event("timeout", "ambiguous_outcome", now=119)
+        self.rejected("stale_occurrence", self.event, "old-weak", "self_report",
+                      now=120, occurred_at=110, source=self.key.participant)
+        self.rejected("stale_occurrence", self.event, "pre-registration",
+                      "independent_readback", now=120, occurred_at=99, source="checker")
+        self.event("exact-result", "independent_readback", now=120,
+                   occurred_at=110, source="checker")
+        out = self.read(now=120)
+        self.assertEqual(out["state"], "observed")
+        self.assertEqual(out["last_evidence_at"], 110)
+        self.assertFalse(out["retry_allowed"])
+        # Retain the occurrence watermark despite accepting prior exact outcome.
+        self.rejected("stale_occurrence", self.event, "old-after-proof", "self_report",
+                      now=121, occurred_at=115, source=self.key.participant)
+        self.assertEqual(self.read(now=121)["state"], "observed")
+
     def test_durable_concurrent_alert_claim_does_not_repeat(self):
         self.register()
         def claim(_):

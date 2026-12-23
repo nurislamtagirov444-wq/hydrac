@@ -13,7 +13,8 @@ remains host-only; independently re-authorize all data before any forwarding.
 The metric is UTF-8 bytes of the full serialized synthetic reader prompt, NOT
 model tokens, billed tokens, cache savings, answer quality or IQ. Baseline uses
 the same serializer and query for all authorized-current dependency-complete
-records before deduplication and selection. Unavailable private material is not
+records before cross-ID deduplication and selection. Identical replay deliveries
+of the same record ID count once. Unavailable private material is not
 counted in baseline or exposed in omitted metadata. Metadata returned alongside
 the prompt is not included in the byte budget; do not silently append it.
 """
@@ -175,6 +176,9 @@ def pack_context(records, *, recipient, query, current_revisions, required_ids, 
             continue
         prior = index.get(r.record_id)
         _need(prior is None or prior == r, "record_collision")
+        if prior is not None:
+            # Exact delivery replay is not a new logical record or byte baseline.
+            continue
         index[r.record_id] = r
         total += _size(r.content)
         _need(total <= MAX_TOTAL_BYTES, "record_capacity")

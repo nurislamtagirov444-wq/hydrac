@@ -4,7 +4,9 @@ This module does NOT authenticate GitHub, Dot or a provider. The caller must pas
 a previously authenticated principal, not the identity asserted by a JSON author.
 An accepted start is a worker report; it is not proof of a provider model, task or
 runtime. Incoming transport metadata uses an isolated table with no execution path.
-Local filesystem only. See Ledger for assignment/verification semantics.
+Trusted local filesystem only. Portable preflight checks an ordinary private file
+and non-writable immediate parent on POSIX. Windows ACLs and ancestor/race
+protection remain the host's responsibility. See Ledger for report-only semantics.
 """
 import hashlib
 import json
@@ -12,12 +14,13 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 from types import MappingProxyType
 from contextlib import contextmanager, closing
 
 from .coordination import InvalidEvent, Ledger, SHA, TASK, parse_event
 
-LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,95}\Z")
+LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}\Z")
 DELIVERY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 MAX_UNVERIFIED = 10000
@@ -37,7 +40,7 @@ class RelayStore:
     """append and record_untrusted return True for new, False for exact duplicate."""
 
     def __init__(self, path, roster, repository):
-        if not path or str(path) == ":memory:":
+        if not isinstance(path, (str, os.PathLike)) or not path or str(path) == ":memory:":
             raise ValueError("use a local SQLite file")
         _check(isinstance(roster, dict) and 1 <= len(roster) <= 256, "invalid roster")
         _check(all(isinstance(k, str) and 1 <= len(k) <= 256 for k in roster), "invalid source")
@@ -47,9 +50,25 @@ class RelayStore:
         self._repository = repository
         self._ledger()  # validate all roles and repository before creating a DB
         self._manifest = hashlib.sha256(_json([repository, dict(self.roster)]).encode("utf-8")).hexdigest()
-        self.path = Path(path).expanduser().resolve()
+        # Do not resolve a final symlink into an existing trusted journal.
+        self.path = Path(os.path.abspath(os.path.expanduser(str(path))))
+        _check(not self.path.is_symlink() and not self.path.parent.is_symlink(), "unsafe relay path")
         self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
+        if os.name == "posix":
+            _check(not (self.path.parent.stat().st_mode & 0o022), "private relay directory required")
+        try:
+            if self.path.exists():
+                _check(stat.S_ISREG(self.path.lstat().st_mode), "ordinary relay file required")
+            fd = os.open(self.path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        except OSError as err:
+            raise InvalidEvent("unsafe relay file") from err
+        try:
+            mode = os.fstat(fd).st_mode
+            _check(stat.S_ISREG(mode) and not self.path.is_symlink(), "ordinary relay file required")
+            if os.name == "posix":
+                _check(not (mode & 0o077), "private relay file required")
+        finally:
+            os.close(fd)
         with closing(self._connect()) as db:
             if db.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
                 raise ValueError("local WAL-capable storage required")
@@ -103,15 +122,19 @@ class RelayStore:
         for eid, source, payload, receipts in rows:
             e = parse_event(payload)
             _check(isinstance(e, dict) and e.get("event_id") == eid, "journal event ID mismatch")
-            _check(ledger.apply(source, e, checked_ci=tuple(map(tuple, json.loads(receipts)))),
-                   "invalid duplicate in durable journal")
+            # Existing durable unbound rejection reports remain replayable; no new
+            # public append can create them. Legacy state is still report-only.
+            _check(ledger._apply(source, e, checked_ci=tuple(map(tuple, json.loads(receipts))),
+                                 replay_legacy=True), "invalid duplicate in durable journal")
         return ledger
 
     @staticmethod
     def _receipts(ledger, event, checked_ci):
         # Grant is supplied by a separate verifier adapter. Do not retain any
-        # unrelated receipts, secrets or URLs. A source's self-asserted check
-        # is NOT eligible just because it has the right shape.
+        # unrelated receipts, secrets or URLs. The adapter verifies the recorded
+        # candidate_pr and actual changed paths; legacy four-tuples bind task/base/
+        # head/run but don't independently encode PR identity. A source's self-
+        # asserted check is NOT eligible just because it has the right shape.
         _check(isinstance(checked_ci, (list, tuple, set, frozenset)) and len(checked_ci) <= 32,
                "invalid checked_ci receipts")
         if not isinstance(event, dict) or event.get("kind") != "verify":
@@ -146,7 +169,9 @@ class RelayStore:
             return True
 
     def record_untrusted(self, delivery_id, payload_digest, source_label):
-        """Transport-only receipt. No raw body, identities, or execution claims."""
+        """Transport-only receipt. Source is a caller-supplied opaque nonpersonal label;
+        addresses/URLs are rejected. No raw body or execution claims."""
+
         _check(isinstance(delivery_id, str) and DELIVERY.fullmatch(delivery_id), "invalid delivery_id")
         _check(isinstance(payload_digest, str) and DIGEST.fullmatch(payload_digest), "invalid payload digest")
         _check(isinstance(source_label, str) and LABEL.fullmatch(source_label), "invalid source label")

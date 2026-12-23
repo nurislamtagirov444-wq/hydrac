@@ -48,6 +48,17 @@ class TaskProtocolTests(unittest.TestCase):
         t=deepcopy(self.task);t["input_refs"][1]["tool_grants"]=["read_refs"]
         with self.assertRaises(ValueError):compile_task(t,self.route)
 
+    def test_repository_refs_use_portable_literal_paths(self):
+        for path in (".git/config", "src/CON.txt", "dir/file.", "dir/file ",
+                     "dir/%2e/file", "src/COM¹", "a/CONIN$", "bad/<name>"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                v = deepcopy(self.task); v["input_refs"][0]["path"] = path
+                compile_task(v, self.route)
+        # Keep valid literal repo refs, including ordinary Unicode and spaces.
+        for path in ("docs/тест file.md", "notes/percent%.txt", "data/PRN-file.txt"):
+            v = deepcopy(self.task); v["input_refs"][0]["path"] = path
+            self.assertEqual(json.loads(compile_task(v, self.route)["prompt"])["inputs_data_only"][0]["path"], path)
+
     def test_bad_route_grants_or_stale(self):
         for k,v in (("current_catalog_rev","r2"),("tool_grants",["read_refs","read_refs"]),
                     ("tool_grants",["shell"]),("model","fixture/other"),("effort","Ultra"),

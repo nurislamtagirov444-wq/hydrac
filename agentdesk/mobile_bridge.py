@@ -2,12 +2,14 @@
 import argparse
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
 import secrets
 import sqlite3
 import stat
+import time
 import uuid
 import unicodedata
 from .mobile_inventory import profile_status
@@ -117,22 +119,62 @@ class Bridge:
             if row:
                 require(hmac.compare_digest(row[0],digest),409,'idempotency_conflict')
                 require(row[1] is not None,409,'outcome_unknown_do_not_resend')
-                return json.loads(row[1])
+                cached=json.loads(row[1])
+                # Old persisted replies may predate verification status. Reclassify on replay.
+                if self.mode=='live':cached['status']=live_status(route,cached.get('text'),cached.get('receipt',{}))
+                return cached
             count=self.db.execute('SELECT count(*) FROM calls').fetchone()[0]
             require(count<4096,507,'local_receipt_store_full')
             self.db.execute('INSERT INTO calls(id,digest) VALUES(?,?)',(key,digest))
         try:
             result=self.sender(*route,prompt) if self.mode=='live' else 'DEMO: no account contacted.'
             if isinstance(result,dict):
-                receipt={k:result[k] for k in ('requested_model','requested_effort','reported_model','reported_effort','reported_model_version','model_match','effort_match','effort_attested') if k in result}
+                receipt={k:result[k] for k in ('requested_model','requested_effort','reported_model','reported_effort','reported_model_version','model_match','effort_match','effort_attested','model_version_comparison','verification_policy','outcome','sse_coherent') if k in result}
                 text=result.get('text')
             else:
                 receipt={};text=result
-            if not isinstance(text,str) or len(text.encode('utf-8'))>65536:raise ValueError('invalid reply')
-            reply={'mode':self.mode,'status':'done','text':text,'receipt':receipt}
+            if not isinstance(text,str) or not text.strip() or len(text.encode('utf-8'))>65536:raise ValueError('invalid reply')
+            reply={'mode':self.mode,'status':live_status(route,text,receipt) if self.mode=='live' else 'done','text':text,'receipt':receipt}
             with self.db:self.db.execute('UPDATE calls SET answer=? WHERE id=?',(json.dumps(reply,ensure_ascii=True),key))
         except Exception:raise Failure(502,'outcome_unknown_do_not_resend') from None
         return reply
+
+def live_status(route,text,receipt):
+    if not isinstance(text,str) or not text.strip() or not isinstance(receipt,dict):return 'outcome_unknown'
+    if receipt.get('outcome')=='refused':return 'refused'
+    if 'outcome' in receipt and receipt['outcome']!='completed':return 'outcome_unknown'
+    provider,_,model,effort=route
+    if receipt.get('requested_model') not in (None, model):return 'completed_mismatch'
+    requested_effort=None if effort=='default' else effort
+    if receipt.get('requested_effort') not in (None,requested_effort):return 'completed_mismatch'
+    reported=receipt.get('reported_model_version') if provider=='gemini' else receipt.get('reported_model')
+    if (reported is not None and reported!=model or receipt.get('model_version_comparison')=='different'
+            or receipt.get('model_match') is False or receipt.get('effort_match') is False
+            or requested_effort is not None and receipt.get('reported_effort') not in (None,requested_effort)):
+        return 'completed_mismatch'
+    model_verified=(reported==model and receipt.get('requested_model')==model and
+                    (receipt.get('model_version_comparison')=='exact' if provider=='gemini' else receipt.get('model_match') is True))
+    effort_verified=requested_effort is None or (receipt.get('effort_attested') is True and receipt.get('reported_effort')==requested_effort
+                                                and receipt.get('requested_effort')==requested_effort and receipt.get('effort_match') is True)
+    coherent=(provider!='chatgpt' or (receipt.get('outcome')=='completed' and receipt.get('sse_coherent') is True))
+    return 'done' if model_verified and effort_verified and coherent else 'completed_unverified'
+
+
+class DeadlineReader(io.RawIOBase):
+    """Bound time spent receiving a single request; not a provider timeout."""
+    def __init__(self,raw,sock,deadline,clock=time.monotonic):
+        super().__init__()
+        self.raw,self.sock,self.deadline,self.clock=raw,sock,deadline,clock
+    def readable(self):return True
+    def readinto(self,buf):
+        remaining=self.deadline-self.clock()
+        if remaining<=0:raise TimeoutError('request read deadline')
+        self.sock.settimeout(min(8,remaining))
+        return self.raw.readinto(buf)
+    def close(self):
+        try:self.raw.close()
+        finally:super().close()
+
 
 def unique(pairs):
     value={}
@@ -144,9 +186,14 @@ class Handler(BaseHTTPRequestHandler):
     timeout=8
     server_version='FX'
     sys_version=''
+    def setup(self):
+        super().setup()
+        self.rfile.close()
+        self.rfile=io.BufferedReader(DeadlineReader(self.connection.makefile('rb',buffering=0),self.connection,time.monotonic()+self.timeout))
     def log_message(self,*args):pass
     def reply(self,status,data):
-        raw=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+        self.connection.settimeout(self.timeout)
+        raw=json.dumps(data,ensure_ascii=True,separators=(',',':')).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type','application/json; charset=utf-8')
         self.send_header('Content-Length',str(len(raw)))

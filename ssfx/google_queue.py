@@ -18,6 +18,9 @@ assertions. Bind a freshly observed selection and exact submitted-text digest.
 A lease is returned to one caller only, after SQLite commits. Lost lease/result:
 recover the individual attempt as unknown after workers stop; never replay it.
 Unknown attempts consume budget and retain their concurrency slot until settled.
+The request ID must be the caller's stable external operation ID; choosing a new
+ID does not make an unresolved attempt safe to repeat. Equal payloads may be
+independent operations, so payload equality alone is not a replay detector.
 """
 from contextlib import contextmanager, closing
 from .google_ui_receipt import UIConfigObservation, validate_ui_preflight, inspect_ui_observation
@@ -41,7 +44,8 @@ ROUTE_KEYS = {"provider", "account", "model", "effort"}
 # This guard is not an authoritative catalog or proof of a caller's transport.
 UI_ROUTE_ALIASES = frozenset({
     "studio_ui", "studio_web", "aistudio", "ai_studio", "aistudio_ui",
-    "ai_studio_ui", "aistudio_web", "ai_studio_web", "aninexus", "aninexus_ui",
+    "ai_studio_ui", "aistudio_web", "ai_studio_web", "google_ai_studio",
+    "aninexus", "aninexus_ui",
     "gemini_ui", "gemini_apps", "gemini_web",
 })
 MAX_ROWS = 100000
@@ -204,10 +208,19 @@ class GoogleQueue:
 
     @staticmethod
     def _summary(row):
+        # Older ledgers may contain metadata written for non-received outcomes.
+        # Keep historical bytes intact but never present them as provider reports.
+        # Only non-UI modes with a response-derived state may expose those fields.
+        report_visible = (
+            (row["mode"] == "fixture" and row["state"] in {"fixture_received", "report_mismatch"})
+            or (row["mode"] == "request_config_verified"
+                and row["state"] in {"received_unattested", "report_mismatch"})
+        )
         result = {"request_id": row["id"], "route": {k: row[k] for k in sorted(ROUTE_KEYS)},
                 "catalog_revision": row["revision"], "mode": row["mode"], "state": row["state"],
                 "reserve_units": row["reserve_units"], "claimed_at": row["claimed_at"],
-                "reported_model": row["reported_model"], "reported_effort": row["reported_effort"],
+                "reported_model": row["reported_model"] if report_visible else None,
+                "reported_effort": row["reported_effort"] if report_visible else None,
                 "applied_effort_verified": False, "model_identity_attested": False,
                 "fixture": row["mode"] == "fixture"}
         if row["mode"] == "ui_observed":
@@ -339,12 +352,50 @@ class GoogleQueue:
                        (row["reserve_units"], now, bucket))
             return {**self._summary(self._job(db, request_id)), "lease": lease}
 
+    def recheck_ui_reservation(self, request_id, lease, *, capabilities, config,
+                               observed_account, confirmed_payload_sha256):
+        """Read-only local reservation/opt-in recheck before a host UI action.
+
+        observed_account is an opaque account alias independently observed by the
+        trusted host, not authenticated here. This checks supplied metadata and
+        current SQLite state, not the actual UI profile or provider permission.
+        It is not send authorization: the host must honor current user consent,
+        stop/revocation and mandatory confirmations immediately before acting.
+        A change after return is still possible. No dispatch occurs here.
+        """
+        _need(type(lease) is str and SHA256.fullmatch(lease), "invalid_lease")
+        _need(type(config) is UIConfigObservation, "validated_ui_config_required")
+        _need(type(capabilities) is dict and set(capabilities) == ROUTE_KEYS | {"catalog_revision"},
+              "invalid_capability")
+        cap = _route({k: capabilities[k] for k in ROUTE_KEYS})
+        revision = _ident(capabilities["catalog_revision"])
+        observed_account = _ident(observed_account)
+        _need(type(confirmed_payload_sha256) is str and SHA256.fullmatch(confirmed_payload_sha256),
+              "invalid_payload_digest")
+        # Serialize the current read with revocation; no state is mutated.
+        with self._tx() as db:
+            row = self._job(db, request_id)
+            _need(row["state"] == "dispatching", "not_dispatching")
+            _need(row["mode"] == "ui_observed" and row["provider"] == "studio_ui", "ui_mode_required")
+            _need(hmac.compare_digest(_digest(lease), row["lease_digest"]), "invalid_lease")
+            self._ui_authorized(db, row["account"])
+            _need(observed_account == row["account"], "ui_account_mismatch")
+            _need(cap == tuple(row[k] for k in ("provider", "account", "model", "effort"))
+                  and revision == row["revision"], "capability_mismatch")
+            _need(self._ui_config(row) == config, "ui_plan_mismatch")
+            _need(hmac.compare_digest(row["payload_sha256"], confirmed_payload_sha256),
+                  "payload_digest_mismatch")
+            return {**self._summary(row), "local_recheck_passed": True,
+                    "dispatch_authorized": False}
+
     def finish(self, request_id, lease, *, outcome, reported_model=None, reported_effort=None):
         """Finalize one reservation; provider reports are literal observations, not proof.
         Only pass known_failure if failure is certain. Ambiguous timeout/disconnection => unknown.
         """
         _need(type(lease) is str and SHA256.fullmatch(lease), "invalid_lease")
         _need(type(outcome) is str and outcome in {"received","known_failure","unknown"}, "invalid_outcome")
+        _need(outcome == "received" or (reported_model is None and reported_effort is None),
+              "metadata_without_response")
         if reported_model is not None: _model(reported_model)
         if reported_effort is not None: _ident(reported_effort)
         with self._tx() as db:
