@@ -77,3 +77,35 @@ class Wire(unittest.TestCase):
                 first=request('POST','/v1/send',data,post);self.assertEqual(first[0],200)
                 self.assertEqual(first,request('POST','/v1/send',data,post))
             finally:server.shutdown();thread.join(3);db.close()
+
+class ReceiptTruth(unittest.TestCase):
+    def test_gemini_mismatch_and_unverified_are_not_done_and_receipts_preserved(self):
+        route=[('gemini','default','gemini-4-neon','high')]
+        for comparison,status in [('different','completed_mismatch'),('exact','completed_unverified')]:
+            db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+            reply={'text':'sample','requested_model':'gemini-4-neon','reported_model_version':'gemini-4-neon' if comparison=='exact' else 'other','model_version_comparison':comparison,'verification_policy':'configuration_only','requested_effort':'high','effort_attested':False}
+            b=Bridge(db,route,lambda *a:reply)
+            key=str(uuid.uuid4());request=body(provider='gemini',model='gemini-4-neon',effort='high',allow_live=True)
+            out=b.send(key,request);self.assertEqual(out['status'],status)
+            self.assertEqual(out['receipt']['model_version_comparison'],comparison)
+            self.assertEqual(out['receipt']['verification_policy'],'configuration_only')
+            self.assertEqual(b.send(key,request),out)
+    def test_empty_live_answer_is_unknown_not_done(self):
+        db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+        b=Bridge(db,[('chatgpt','default','demo-chatgpt','default')],lambda *a:{'text':'  '})
+        with self.assertRaises(Failure):b.send(str(uuid.uuid4()),body(allow_live=True))
+    def test_deadline_is_absolute_across_reads(self):
+        from agentdesk.mobile_bridge import DeadlineReader
+        import io
+        now=[0.0]
+        class Sock:
+            def settimeout(self,t):self.timeout=t
+        sock=Sock()
+        reader=DeadlineReader(io.BytesIO(b'abc'),sock,8,clock=lambda:now[0])
+        b=bytearray(1)
+        self.assertEqual(reader.readinto(b),1);self.assertEqual(sock.timeout,8)
+        now[0]=7
+        self.assertEqual(reader.readinto(b),1);self.assertEqual(sock.timeout,1)
+        now[0]=8
+        with self.assertRaises(TimeoutError):reader.readinto(b)
+        reader.close()
