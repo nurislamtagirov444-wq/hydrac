@@ -60,7 +60,7 @@ grep -Fx "$name" <<<"$listed" >/dev/null || die 'emulator cannot discover AVD, r
 printf 'AVD creation and emulator discovery verified: %s\n' "$name"
 
 phase=boot
-accel=off; boot_budget=600
+accel=off; boot_budget=720
 emu_env=()
 if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
   accel=on; boot_budget=300
@@ -110,12 +110,60 @@ abi=$(probe shell getprop ro.product.cpu.abi)
 [[ $api == 35 && $abi == x86_64 ]] || die 'unexpected emulator API or ABI'
 printf 'Boot and PM verified: %s %s API %s / %s\n' "$ANDROID_SERIAL" "$name" "$api" "$abi"
 
-phase=offline
-ad shell input keyevent KEYCODE_WAKEUP
-ad shell wm dismiss-keyguard
-ad shell cmd connectivity airplane-mode enable
-ad shell svc wifi disable
-ad shell svc data disable
+# A completed boot and responsive package manager do not imply that all Android
+# binder services are registered yet, especially under software CPU emulation.
+phase=offline-services
+services_until=$((SECONDS + 120))
+wait_service() {
+  local name=$1 status='not probed'
+  while (( SECONDS < services_until )); do
+    kill -0 "$pid" 2>/dev/null || die "emulator exited waiting for $name service"
+    status=$(probe shell service check "$name") || status='probe failed'
+    if [[ $status == "Service $name: found" ]]; then
+      printf 'Binder ready: %s\n' "$name"
+      return 0
+    fi
+    sleep 2
+  done
+  die "service $name did not become ready; last status: $status"
+}
+for service in settings connectivity wifi; do wait_service "$service"; done
+phase=offline-wakeup
+ad shell input keyevent KEYCODE_WAKEUP || die 'wakeup failed'
+ad shell wm dismiss-keyguard || die 'dismiss-keyguard failed'
+phase=offline-airplane
+ad shell cmd connectivity airplane-mode enable || die 'airplane-mode enable failed'
+phase=offline-wifi
+ad shell svc wifi disable || die 'Wi-Fi disable failed'
+phase=offline-data
+# svc data disable invokes cmd phone data disable on Android 15. Do not ignore
+# a missing phone service on an image that declares telephony.
+phone=$(probe shell service check phone) || phone='probe failed'
+printf 'Initial phone service: %s\n' "$phone"
+feature_state() {
+  local out rc=0
+  out=$(ad shell cmd package has-feature "$1" | tr -d '\r') || rc=$?
+  case "$rc:$out" in
+    0:true) echo true ;;
+    1:false) echo false ;;
+    *) printf 'Unrecognized package feature state for %s (rc=%s): %s\n' "$1" "$rc" "$out" >&2; return 2 ;;
+  esac
+}
+data_state='disabled via svc'
+if [[ $phone != 'Service phone: found' ]]; then
+  telephony=$(feature_state android.hardware.telephony) || die 'cannot determine telephony feature'
+  mobile=$(feature_state android.hardware.telephony.data) || die 'cannot determine telephony.data feature'
+  printf 'PackageManager features: telephony=%s telephony.data=%s\n' "$telephony" "$mobile"
+  if [[ $phone == 'Service phone: not found' && $telephony == false && $mobile == false ]]; then
+    data_state='not applicable: PackageManager confirms no telephony or telephony.data feature'
+  else
+    wait_service phone
+  fi
+fi
+if [[ $data_state == 'disabled via svc' ]]; then
+  ad shell svc data disable || die 'mobile-data disable failed'
+fi
+phase=offline-verify
 # Observe ConnectivityService, not a ping to an external machine. Airplane
 # mode alone does not ensure Wi-Fi is down. No per-app packet accounting here.
 offline() {
@@ -130,7 +178,7 @@ end=$((SECONDS + 45)); while ! offline; do
   ((SECONDS < end)) || die 'airplane/Wi-Fi/default network state not confirmed'
   sleep 1
 done
-echo 'Offline verified: airplane=1, Wi-Fi disabled, no active default network; mobile data disabled via svc.'
+printf 'Offline verified: airplane=1, Wi-Fi disabled, no active default network; mobile data %s.\n' "$data_state"
 for key in window_animation_scale transition_animation_scale animator_duration_scale; do
   ad shell settings put global "$key" 0
 done
