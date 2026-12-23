@@ -244,11 +244,16 @@ class Watchdog:
                 return False
             _need(observed_at >= row["clock_high_water"], "clock_rollback")
             _need(sequence > row["last_sequence"], "stale_sequence")
-            if occurred_at is not None and evidence_kind != "transport_receipt":
-                _need(occurred_at >= row["registered_at"] and
-                      (row["max_occurrence_at"] is None or occurred_at >= row["max_occurrence_at"]),
-                      "stale_occurrence")
             current, current_reason = self._state_at(row, observed_at)
+            if occurred_at is not None and evidence_kind != "transport_receipt":
+                # A trusted definitive readback of this exact UNKNOWN operation
+                # can establish a result that occurred before the timeout.
+                # This is not permission for general out-of-order transitions.
+                exact_reconciliation = (current == "unknown"
+                                        and evidence_kind == "independent_readback")
+                _need(occurred_at >= row["registered_at"] and
+                      (exact_reconciliation or row["max_occurrence_at"] is None
+                       or occurred_at >= row["max_occurrence_at"]), "stale_occurrence")
             state = self._transition(current, evidence_kind, reason)
             _need(db.execute("SELECT count(*) FROM wd_event").fetchone()[0] < MAX_EVENTS,
                   "watchdog_capacity")
@@ -264,7 +269,10 @@ class Watchdog:
             # watermark. Supplemental reports cannot invalidate exact readback.
             if state is not None and occurred_at is not None:
                 db.execute("""UPDATE wd_attempt SET max_occurrence_at=?
-                    WHERE task_id=? AND participant=? AND operation_id=?""", (occurred_at, *selector))
+                    WHERE task_id=? AND participant=? AND operation_id=?""",
+                           (max(occurred_at, row["max_occurrence_at"] if
+                                row["max_occurrence_at"] is not None else occurred_at),
+                            *selector))
             if state is None and current != row["state"]:
                 # An accepted supplemental event persists expiry without inventing evidence.
                 db.execute("""UPDATE wd_attempt SET state=?,reason=?
