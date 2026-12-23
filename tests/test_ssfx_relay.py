@@ -2,6 +2,7 @@
 import concurrent.futures
 import json
 import os
+import sqlite3
 from pathlib import Path
 import tempfile
 import unittest
@@ -147,6 +148,31 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(snap["states"], {"running": 1})
         self.assertEqual(snap["workers_reported_started"], 1)
         self.assertEqual(snap["runtime_verified_workers"], 0)
+        self.assertEqual(snap["runtime_verified_tasks"], 0)
+
+    def test_legacy_reject_replays_but_new_unbound_reject_fails_closed(self):
+        self.store.append("trusted-coord", event("assign"))
+        self.store.append("trusted-worker", event("start"))
+        self.store.append("trusted-lead", event("submit", evidence=[PR, COMMIT],
+                                                paths=["src/synthetic/a.py"]))
+        legacy = event("verify", "legacy-reject", kind="reject", status="blocked", evidence=[CI])
+        # Synthetic pre-upgrade durable row, not a new untrusted event.
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT INTO ssfx_relay_events(event_id,source,payload,checked_ci) VALUES(?,?,?,?)",
+                       ("legacy-reject", "trusted-verifier", legacy, "[]"))
+        self.assertEqual(self.open().snapshot()["states"], {"blocked": 1})
+        self.assertFalse(self.store.append("trusted-verifier", legacy))
+        self.store.append("trusted-worker", event("start", "reported-resume2"))
+        self.store.append("trusted-lead", event("submit", "submit2", evidence=[PR, COMMIT],
+                                                paths=["src/synthetic/a.py"]))
+        with self.assertRaises(InvalidEvent):
+            self.store.append("trusted-verifier", event("verify", "late-unbound", kind="reject",
+                                                       status="blocked", evidence=[CI]))
+        self.assertEqual(self.open().snapshot()["states"], {"review": 1})
+        self.assertTrue(self.store.append("trusted-verifier", event("verify", "bound-reject",
+                        kind="reject", status="blocked", evidence=[CI, COMMIT], submission_id="submit2")))
+        snap = self.open().snapshot()
+        self.assertEqual(snap["states"], {"blocked": 1})
         self.assertEqual(snap["runtime_verified_tasks"], 0)
 
     def test_reopening_with_different_authorization_fails_closed(self):
