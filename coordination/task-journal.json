@@ -143,24 +143,26 @@
     {
       "number": 12,
       "title": "Unified command headquarters web and app",
-      "reported": false,
-      "implementation": "in_progress",
-      "acceptance": "pending",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
       "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/909484be6f361fc1cc5f10a67c91ee0f519712bc/coordination/task-journal.json"
+        "https://github.com/nurislamtagirov444-wq/hydrac/commit/cb0373ddcea8064fc905c9d89552798e7f40d1df",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51409336270",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/cb0373ddcea8064fc905c9d89552798e7f40d1df/hq/ARCHITECTURE.md"
       ],
-      "remaining": "Define and build unified command headquarters with verified web/app scope; implementation and practical acceptance pending."
+      "remaining": "Unified HQ PWA and local CLI implemented; 281 named checks, 264 synthetic stress cases, actual browser screenshots, offline reload and local drafts verified. Owner-private Site deployed successfully; production rendering not independently tested. No external account dispatch, verified live worker telemetry or native mobile APK. Practical report delivered; acceptance remains partial."
     },
     {
       "number": 13,
       "title": "Fast reliable inter-Dot and SK context delivery",
       "reported": false,
-      "implementation": "queued",
+      "implementation": "in_progress",
       "acceptance": "pending",
       "evidence": [
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
       ],
-      "remaining": "Await completion and report of task 12 before initiating implementation."
+      "remaining": "Build reliable context and identity binding, delivery acknowledgement, deduplication, error/hang monitoring, timeouts and safe UNKNOWN handling; test existing interfaces and actual supported connectors without false delivery claims."
     },
     {
       "number": 14,
