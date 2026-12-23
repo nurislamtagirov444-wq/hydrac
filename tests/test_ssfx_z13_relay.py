@@ -21,7 +21,7 @@ REPO = "fixture-owner/fixture-repo"
 
 def raw_intent(**changes):
     return {**{"owner_task": 1, "recipient": "D1-01", "task_id": "Z1-delivery",
-               "spec_rev": "a"*64, "source_sha": "b"*40, "provider": "fixture",
+               "spec_rev": "a"*64, "source_sha": "b"*40, "provider": "studio_ui",
                "account_alias": "fixture-account", "account_revision": "a1",
                "model": "fixture-model", "effort": "fixture-effort", "catalog_rev": "c1",
                "transport": "ui_observed", "host_id": "worker-host", "tab_id": "tab-1",
