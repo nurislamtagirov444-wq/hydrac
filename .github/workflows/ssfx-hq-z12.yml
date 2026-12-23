@@ -151,7 +151,8 @@ jobs:
           from pathlib import Path
           import zipfile
           root=Path("hq")
-          expected={"index.html","styles.css","app.js","data.js","manifest.webmanifest","sw.js","icons.svg"}
+          runtime={"index.html","styles.css","app.js","data.js","manifest.webmanifest","sw.js","icons.svg"}
+          expected=runtime|{"ARCHITECTURE.md"}
           actual={p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
           assert actual==expected, "unexpected HQ source file set: "+str(actual)
           import json
