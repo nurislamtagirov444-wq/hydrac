@@ -48,3 +48,38 @@ class QueueBoundaries(unittest.TestCase):
     def test_bounded_key_counts_untrimmed_input(self):
         self.invoke('add', '--key', 'k'+' '*181, ok=False)
         self.assertEqual(self.invoke('list')['tasks'], [])
+
+    def test_summary_separates_ready_blocked_and_terminal_without_claiming(self):
+        parent = self.invoke('add', '--key', 'a')['id']
+        child = self.invoke('add', '--key', 'b', '--depends', parent)['id']
+        third = self.invoke('add', '--key', 'c')['id']
+        self.invoke('cancel', '--id', third)
+        history = self.invoke('show', '--id', parent)['events']
+        summary = self.invoke('summary')
+        self.assertEqual(summary['counts']['queued'], 2)
+        self.assertEqual(summary['counts']['cancelled'], 1)
+        self.assertEqual(summary['counts']['tested'], 0)
+        self.assertEqual(sum(summary['counts'].values()), 3)
+        self.assertEqual(summary['eligible_ids'], [parent])
+        self.assertEqual(summary['blocked_ids'], [child])
+        self.assertEqual(summary['reserved_live_calls'], 0)
+        self.assertEqual(self.invoke('show', '--id', parent)['events'], history)
+        self.invoke('run', '--id', parent)
+        self.assertEqual(self.invoke('summary')['blocked_ids'], [child])
+        self.invoke('commit', '--id', parent)
+        self.assertEqual(self.invoke('summary')['eligible_ids'], [child])
+
+    def test_summary_reports_attempts_without_contacting_provider(self):
+        from agentdesk.queue import Store
+        job = self.invoke('add', '--key', 'reservation')['id']
+        st = Store(self.db)
+        try:
+            st.claim(job)
+            st.dispatch(job, True, 1)  # reserve in SQLite only
+        finally:
+            st.close()
+        self.invoke('recover')
+        self.repo.rename(self.repo.with_name('offline-source'))
+        summary = self.invoke('summary')
+        self.assertEqual((summary['counts']['unknown'], summary['reserved_live_calls']), (1, 1))
+        self.assertEqual(summary['eligible_ids'] + summary['blocked_ids'], [])
