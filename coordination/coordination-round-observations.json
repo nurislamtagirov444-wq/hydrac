@@ -2,7 +2,7 @@
   "schema": 1,
   "round": "COORD-01",
   "manifest_commit": "744da1fc19370901cefb7403883159bba12ab926",
-  "observed_at": "2026-12-23T20:39:17.275Z",
+  "observed_at": "2026-12-23T20:47:52.548Z",
   "grade": "correlated GitHub comment references; shared principal, no identity attestation; schedule claims separate from actual wake",
   "dot_assignments": [
     {
@@ -39,16 +39,18 @@
       "inbox": 10,
       "task_comment_id": 8006806346,
       "event_id": "a-G17-QA-20261223-1958",
-      "ack_comment_id": null,
-      "schedule": "unknown"
+      "ack_comment_id": 8008227257,
+      "schedule": "reported_created",
+      "evidence_grade": "historical_source_full_sha_matched; visual stale snapshot, refresh untested"
     },
     {
       "id": "G2",
       "inbox": 11,
       "task_comment_id": 8007421175,
       "event_id": "a-G2-ENROLL-20261223-2018",
-      "ack_comment_id": null,
-      "schedule": "unknown"
+      "ack_comment_id": 8008155911,
+      "schedule": "reported_created",
+      "evidence_grade": "event_and_challenge_matched; short source only; CI browser permission denied"
     },
     {
       "id": "G3",
@@ -82,7 +84,10 @@
       "event_id": "a-G3-COORDWAKE-20261223-2030",
       "challenge": "G3-COORDWAKE-2030",
       "task_comment_id": 8007751862,
-      "receipt_comment_id": null
+      "receipt_comment_id": 8008165267,
+      "mode": "manual",
+      "schedule": "reported_active",
+      "actual_automatic_wake": false
     },
     {
       "id": "G4",
@@ -106,6 +111,14 @@
       "event_id": "a-G1-COORDWAKE-20261223-2034",
       "challenge": "G1-COORDWAKE-2034",
       "task_comment_id": 8007896600,
+      "receipt_comment_id": null
+    },
+    {
+      "id": "G2",
+      "inbox": 11,
+      "event_id": "a-G2-COORDWAKE-20261223-2041",
+      "challenge": "G2-COORDWAKE-2041",
+      "task_comment_id": 8008109523,
       "receipt_comment_id": null
     }
   ],
@@ -159,13 +172,13 @@
     },
     {
       "id": "G1",
-      "transport": "awaiting_ack",
-      "schedule": "unknown"
+      "transport": "correlated_ack",
+      "schedule": "reported_created"
     },
     {
       "id": "G2",
-      "transport": "awaiting_ack",
-      "schedule": "unknown"
+      "transport": "correlated_ack",
+      "schedule": "reported_created"
     },
     {
       "id": "G3",
@@ -182,5 +195,44 @@
       "transport": "correlated_ack",
       "schedule": "reported_available"
     }
-  ]
+  ],
+  "status_requests": [
+    {
+      "id": "G1",
+      "inbox": 10,
+      "comment_id": 8008111600,
+      "event_id": "a-G1-COORDWAKE-20261223-2034"
+    },
+    {
+      "id": "G2",
+      "inbox": 11,
+      "comment_id": 8008109523,
+      "event_id": "a-G2-COORDWAKE-20261223-2041"
+    }
+  ],
+  "integration": {
+    "commit": "7c994364b4568f0d25b26197429fd895f22648df",
+    "ci_run": 51433147516,
+    "job": 158931042963,
+    "result": "success",
+    "python_named": 510,
+    "node_named": 22,
+    "additional_scenarios": 584,
+    "live_account_acceptance": false
+  },
+  "acceptance": {
+    "logical_external_roundtrips": 8,
+    "logical_gemini_roundtrips": 5,
+    "automatic_gemini_wake_verified": 0,
+    "identity_attested": false,
+    "code_ci_verified": true,
+    "strict_live_acceptance": false,
+    "remaining": "Actual autonomous schedules, G2 browser CI permission, G1 real refresh/QA, provider/model, Android and remaining functional gates."
+  },
+  "hq_acceptance": {
+    "inbox": 10,
+    "task_comment_id": 8008244974,
+    "event_id": "a-G1-HQ-ACCEPT-20261223-2046",
+    "status": "posted_pending_result"
+  }
 }
