@@ -179,11 +179,11 @@ class ContinuityIntegration(unittest.TestCase):
                 rec,keys=self.receiver(store,j)
                 self.receive(rec,keys,self.envelope(j,"ack"))
                 self.assertTrue(self.receipt(store,j,"observed"))
-                self.assertTrue(self.reserve(store,k,budget_limit=limit,capacity_limit=1,now=103))
+                self.assertTrue(self.reserve(store,k,budget_limit=limit,capacity_limit=3,now=103))
                 self.assertTrue(self.arm(store,k,now=104))
                 self.assertTrue(self.receipt(store,k,"observed"))
                 self.blocked("continuity_budget_exceeded",self.reserve,store,third,
-                             budget_limit=limit,capacity_limit=1,now=105)
+                             budget_limit=limit,capacity_limit=3,now=105)
                 self.assertIsNone(self.state(store,third,now=106))
                 self.complete("budget")
 
