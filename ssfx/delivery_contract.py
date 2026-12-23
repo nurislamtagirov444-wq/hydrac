@@ -128,10 +128,12 @@ def validate_compiled_intent(intent,compiled,payload_bytes):
     _need(hmac.compare_digest(hashlib.sha256(payload_bytes).hexdigest(),intent.payload_sha256),"payload_digest_mismatch")
     return True
 
-def validate_receipt(intent,raw,*,trusted_source,observed_binding):
+def validate_receipt(intent,raw,*,trusted_source,observed_binding,observed_context):
     """Correlate a host-supplied receipt; never independently attest a provider.
-    Identity/authentication and evidence classification remain the caller's duty.
-    Unknown and even definitive-non-execution do not authorize a retry.
+    Identity/authentication, independently observing the route and actual context,
+    and evidence classification remain the caller's duty; echoing the intended metadata
+    is not observation. Non-UI mailbox/API chat continuity is not established by this
+    contract. Unknown and even definitive-non-execution do not authorize a retry.
     """
     _need(type(intent) is DeliveryIntent,"validated_intent_required")
     _need(type(raw) is dict and set(raw)==_RECEIPT,"invalid_receipt_fields")
@@ -145,6 +147,12 @@ def validate_receipt(intent,raw,*,trusted_source,observed_binding):
     else:
         _need(type(observed_binding) is dict and set(observed_binding)==set(_BINDING)
               and all(type(observed_binding[k]) is type(v) and observed_binding[k]==v for k,v in intent.binding.items()),"observed_binding_mismatch")
+    if observed_context is None:
+        _need(outcome=="unknown","observed_context_required")
+    else:
+        expected=intent.context_binding
+        _need(type(observed_context) is dict and set(observed_context)==set(expected)
+              and all(type(observed_context[k]) is type(v) and observed_context[k]==v for k,v in expected.items()),"observed_context_mismatch")
     return {"intent_sha256":intent.sha256,"operation_id":intent.operation_id,"source":trusted_source,
             "status":outcome,"evidence_sha256":raw["evidence_sha256"],"verified_live":False,
             "identity_attested":False,"retry_allowed":False}
