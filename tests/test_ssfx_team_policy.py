@@ -22,6 +22,16 @@ class PolicyTests(unittest.TestCase):
         p=plan();self.assertEqual(p['status'],'planned');self.assertEqual(p['worker'],'D1-01')
         self.assertEqual(p['reviewer'],'D1-05');self.assertFalse(p['dispatch']);self.assertFalse(p['authority_granted'])
         self.assertEqual(p,plan(authority=dict(reversed(list(auth().items())))))
+    def test_plan_binds_budget_and_capabilities(self):
+        req=request(budget=4,required_capabilities=['read_refs','inspect_artifacts'])
+        a=auth();a['D1-01']['capabilities'].append('inspect_artifacts')
+        p=plan(req,authority=a)
+        self.assertEqual(p['status'],'planned')
+        self.assertEqual(p['budget'],4)
+        self.assertEqual(p['required_capabilities'],['inspect_artifacts','read_refs'])
+        req['required_capabilities'].clear();req['budget']=999
+        self.assertEqual(p['required_capabilities'],['inspect_artifacts','read_refs'])
+        self.assertEqual(p['budget'],4)
     def test_roster_actual_state_not_invented(self):
         r=roster_status(auth());self.assertEqual(len(r),18)
         by={x['slot']:x for x in r}
