@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "round": "COORD-01",
+  "project": "nurislamtagirov444-wq/hydrac",
+  "base": "f1af3cd587b5f124a3b012029c7eca3a2ed49e14",
+  "policy": {
+    "purpose": "transport-only evidence; no executable authority",
+    "coordinator": "D1",
+    "ss": "Dots, native subagents and G1–G5",
+    "sk": "AI Studio only; separate authorization and quotas",
+    "gemini_ordinary": "excluded",
+    "g6": "reserved_not_active",
+    "ack_is_identity": false,
+    "unknown": "hold_no_retry",
+    "dispatch": false
+  },
+  "participants": [
+    {
+      "id": "D1",
+      "kind": "dot",
+      "mailbox": 4,
+      "role": "coordinator, integration and CI",
+      "weight": 20,
+      "transport": "local",
+      "schedule": "event"
+    },
+    {
+      "id": "D2",
+      "kind": "dot",
+      "mailbox": 3,
+      "role": "business, receipt validation and test gates",
+      "weight": 40,
+      "transport": "historical_roundtrip",
+      "schedule": "reported_event"
+    },
+    {
+      "id": "D3",
+      "kind": "dot",
+      "mailbox": 2,
+      "role": "HQ read-only status projection",
+      "weight": 20,
+      "transport": "historical_roundtrip",
+      "schedule": "reported_event"
+    },
+    {
+      "id": "D4",
+      "kind": "dot",
+      "mailbox": 9,
+      "role": "independent KR and evidence/monitor audit",
+      "weight": 20,
+      "transport": "historical_roundtrip",
+      "schedule": "reported_event"
+    },
+    {
+      "id": "G1",
+      "kind": "gemini_agent",
+      "mailbox": 10,
+      "role": "owner-authorized visual QA only",
+      "weight": null,
+      "transport": "awaiting_ack",
+      "schedule": "unknown"
+    },
+    {
+      "id": "G2",
+      "kind": "gemini_agent",
+      "mailbox": 11,
+      "role": "public CI QA",
+      "weight": null,
+      "transport": "awaiting_ack",
+      "schedule": "unknown"
+    },
+    {
+      "id": "G3",
+      "kind": "gemini_agent",
+      "mailbox": 14,
+      "role": "public evidence QA",
+      "weight": null,
+      "transport": "awaiting_ack",
+      "schedule": "unknown"
+    },
+    {
+      "id": "G4",
+      "kind": "gemini_agent",
+      "mailbox": 13,
+      "role": "public architecture KR",
+      "weight": null,
+      "transport": "correlated_ack",
+      "schedule": "reported_created"
+    },
+    {
+      "id": "G5",
+      "kind": "gemini_agent",
+      "mailbox": 12,
+      "role": "public official docs QA",
+      "weight": null,
+      "transport": "correlated_ack",
+      "schedule": "reported_available"
+    }
+  ],
+  "assignments": [
+    {
+      "id": "D2-COORD01",
+      "assignee": "D2",
+      "event": "a-D2-COORD01-20261223-2029",
+      "owned_paths": [
+        "ssfx/coordination_round.py",
+        "tests/test_ssfx_coordination_round.py"
+      ]
+    },
+    {
+      "id": "D3-COORD01",
+      "assignee": "D3",
+      "event": "a-D3-COORD01-20261223-2029",
+      "owned_paths": [
+        "ssfx/coordination_view.py",
+        "tests/test_ssfx_coordination_view.py"
+      ]
+    },
+    {
+      "id": "D4-COORD01",
+      "assignee": "D4",
+      "event": "a-D4-COORD01-20261223-2029",
+      "owned_paths": [
+        "research/COORD_01_ACCEPTANCE.md"
+      ]
+    }
+  ],
+  "gate": "all 8 external logical channels correlated or explicitly blocked; observed wake or manual-only reported; no overlapping paths; exact event/base evidence; no claim unavailable participants active"
+}
