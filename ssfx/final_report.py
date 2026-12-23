@@ -10,13 +10,13 @@ regular input files and an existing, exclusively controlled output directory.
 import argparse
 from contextlib import contextmanager
 from html import escape
-import json
 import os
 from pathlib import Path
 import re
 import stat
 import unicodedata
 
+from .coordination_round import parse_document
 from .final_audit import validate_final_audit
 from .hq_cli import source
 
@@ -311,17 +311,7 @@ def _read(path, cap):
 
 
 def _json(raw):
-    def pairs(items):
-        obj = {}
-        for k, v in items:
-            _need(k not in obj)
-            obj[k] = v
-        return obj
-
-    def bad(_):
-        raise ValueError("Недопустимое число")
-
-    return json.loads(raw, object_pairs_hook=pairs, parse_constant=bad)
+    return parse_document(raw)
 
 
 def _write(out_dir, reports):

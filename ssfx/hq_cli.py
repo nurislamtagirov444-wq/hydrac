@@ -12,6 +12,7 @@ import stat
 import sys
 
 from .coordination import path_ok, text_is_safe
+from .coordination_round import parse_document
 from .task_journal import validate
 from .task_protocol import REPO, compile_task
 
@@ -32,14 +33,7 @@ def canonical(value):
 
 def decode(raw):
     need(type(raw) is bytes and 0<len(raw)<=MAX_INPUT,"invalid JSON byte size")
-    def unique(pairs):
-        result={}
-        for k,v in pairs:
-            need(k not in result,"duplicate JSON key")
-            result[k]=v
-        return result
-    def bad(_):raise ValueError("invalid JSON constant")
-    try:return json.loads(raw.decode("utf-8"),object_pairs_hook=unique,parse_constant=bad)
+    try:return parse_document(raw.decode("utf-8"))
     except (UnicodeError, RecursionError, ValueError) as err:raise ValueError("invalid or oversized JSON") from err
 
 def read_json(path):
