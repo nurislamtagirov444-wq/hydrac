@@ -2,29 +2,35 @@
   "schema": 1,
   "round": "COORD-01",
   "manifest_commit": "744da1fc19370901cefb7403883159bba12ab926",
-  "observed_at": "2026-12-23T20:31:00Z",
-  "grade": "correlated GitHub comment references; shared principal, no identity attestation",
+  "observed_at": "2026-12-23T20:39:17.275Z",
+  "grade": "correlated GitHub comment references; shared principal, no identity attestation; schedule claims separate from actual wake",
   "dot_assignments": [
     {
       "assignee": "D2",
       "event_id": "a-D2-COORD01-20261223-2029",
       "inbox": 3,
       "task_comment_id": 8007722515,
-      "state": "posted_readback_pending_response"
+      "state": "delivered_verified_source_not_ci",
+      "result_comment_id": 8007936181,
+      "source_head": "252ab7e3471fbb8ec8ca4283d8323f6660f5c80b"
     },
     {
       "assignee": "D3",
       "event_id": "a-D3-COORD01-20261223-2029",
       "inbox": 2,
       "task_comment_id": 8007725613,
-      "state": "posted_readback_pending_response"
+      "state": "delivered_verified_source_not_ci",
+      "result_comment_id": 8008003941,
+      "source_head": "19f9a10898ed0f2d86ee50d1e6c29e1683bac9a4"
     },
     {
       "assignee": "D4",
       "event_id": "a-D4-COORD01-20261223-2029",
       "inbox": 9,
       "task_comment_id": 8007724195,
-      "state": "posted_readback_pending_response"
+      "state": "delivered_verified_source_not_ci",
+      "result_comment_id": 8007837118,
+      "source_head": "b32b930d7dcbad435430adf0b78a1fc69d522d93"
     }
   ],
   "gemini_enrollment": [
@@ -93,12 +99,88 @@
       "challenge": "G5-COORDWAKE-2030",
       "task_comment_id": 8007750097,
       "receipt_comment_id": null
+    },
+    {
+      "id": "G1",
+      "inbox": 10,
+      "event_id": "a-G1-COORDWAKE-20261223-2034",
+      "challenge": "G1-COORDWAKE-2034",
+      "task_comment_id": 8007896600,
+      "receipt_comment_id": null
     }
   ],
   "restrictions": [
     "observations only; no runtime permission or executable roster expansion",
     "no remote provider dispatch",
     "UNKNOWN hold; no automatic retry",
-    "G6 reserve only"
+    "G6 reserve only",
+    "pinned assignment manifest remains byte-identical; current_transport_projection is derived display metadata, not assignment authority"
+  ],
+  "post_result_transport": [
+    {
+      "id": "D2",
+      "task_comment_id": 8007881067,
+      "receipt_comment_id": 8007936181,
+      "challenge": "D2-COORD-PIN-2034"
+    },
+    {
+      "id": "D3",
+      "task_comment_id": 8007900380,
+      "receipt_comment_id": 8007920205,
+      "challenge": "D3-COORD-PIN-2034"
+    },
+    {
+      "id": "D4",
+      "task_comment_id": 8007898335,
+      "receipt_comment_id": 8007910669,
+      "challenge": "D4-COORD-PIN-2034"
+    }
+  ],
+  "current_transport_projection": [
+    {
+      "id": "D1",
+      "transport": "local",
+      "schedule": "event"
+    },
+    {
+      "id": "D2",
+      "transport": "correlated_ack",
+      "schedule": "reported_event"
+    },
+    {
+      "id": "D3",
+      "transport": "correlated_ack",
+      "schedule": "reported_event"
+    },
+    {
+      "id": "D4",
+      "transport": "correlated_ack",
+      "schedule": "reported_event"
+    },
+    {
+      "id": "G1",
+      "transport": "awaiting_ack",
+      "schedule": "unknown"
+    },
+    {
+      "id": "G2",
+      "transport": "awaiting_ack",
+      "schedule": "unknown"
+    },
+    {
+      "id": "G3",
+      "transport": "correlated_ack",
+      "schedule": "reported_created"
+    },
+    {
+      "id": "G4",
+      "transport": "correlated_ack",
+      "schedule": "reported_created"
+    },
+    {
+      "id": "G5",
+      "transport": "correlated_ack",
+      "schedule": "reported_available"
+    }
   ]
 }
