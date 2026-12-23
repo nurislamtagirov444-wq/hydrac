@@ -126,6 +126,28 @@
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/7839613ccbdd5c116f59771fbfa75c0aa89222e6/research/Z10_CONTEXT.md"
       ],
       "remaining": "223 offline checks passed (213 Python, 10 Node). The public synthetic benchmark measured six matched pairs: 5288 to 3820 UTF-8 bytes (27.76% aggregate reduction), 14/14 required fields preserved, and four blocked cases. No actual provider tokens or model decision quality were measured; byte reduction is not production token savings or a change to base-model intelligence. Practical report delivered; acceptance remains partial."
+    },
+    {
+      "number": 11,
+      "title": "Defensive stress testing and security hardening",
+      "reported": false,
+      "implementation": "in_progress",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/909484be6f361fc1cc5f10a67c91ee0f519712bc/coordination/task-journal.json"
+      ],
+      "remaining": "Review and harden the owned project using defensive offline synthetic regression tests. No external actions or live account access."
+    },
+    {
+      "number": 12,
+      "title": "Unified command headquarters web and app",
+      "reported": false,
+      "implementation": "queued",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/909484be6f361fc1cc5f10a67c91ee0f519712bc/coordination/task-journal.json"
+      ],
+      "remaining": "Await completion and report of task 11 before initiating implementation."
     }
   ],
   "separate_projects": [
