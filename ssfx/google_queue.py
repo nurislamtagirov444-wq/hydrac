@@ -35,6 +35,15 @@ MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,190}\Z", re.ASCII)
 SHA256 = re.compile(r"[a-f0-9]{64}\Z", re.ASCII)
 MODES = {"strict_attested", "request_config_verified", "fixture"}
 ROUTE_KEYS = {"provider", "account", "model", "effort"}
+# Reserve explicit UI transport names, including established shorthand and
+# case/separator variants. Bare "gemini" is a product/model family, not a
+# transport; resolve it to a documented route before any adapter is used.
+# This guard is not an authoritative catalog or proof of a caller's transport.
+UI_ROUTE_ALIASES = frozenset({
+    "studio_ui", "studio_web", "aistudio", "ai_studio", "aistudio_ui",
+    "ai_studio_ui", "aistudio_web", "ai_studio_web", "aninexus", "aninexus_ui",
+    "gemini_ui", "gemini_apps", "gemini_web",
+})
 MAX_ROWS = 100000
 
 
@@ -68,6 +77,10 @@ def _integer(value, low, high):
 def _route(v):
     _need(type(v) is dict and set(v) == ROUTE_KEYS, "invalid_route")
     return (_ident(v["provider"]), _ident(v["account"]), _model(v["model"]), _ident(v["effort"]))
+
+
+def _is_ui_route(provider):
+    return provider.lower().replace("-", "_").replace(".", "_") in UI_ROUTE_ALIASES
 
 
 def _digest(token):
@@ -167,6 +180,14 @@ class GoogleQueue:
                   "unconfigured_account")
             db.execute("INSERT OR IGNORE INTO gq_ui_auth(account) VALUES(?)", (account,))
 
+    def revoke_ui(self, account):
+        """Revoke future UI reservations. Existing in-flight receipts may still settle."""
+        _ident(account)
+        with self._tx() as db:
+            _need(db.execute("SELECT 1 FROM gq_account WHERE account=?", (account,)).fetchone() is not None,
+                  "unconfigured_account")
+            db.execute("DELETE FROM gq_ui_auth WHERE account=?", (account,))
+
     @staticmethod
     def _ui_authorized(db, account):
         _need(db.execute("SELECT 1 FROM gq_ui_auth WHERE account=?", (account,)).fetchone() is not None,
@@ -215,7 +236,7 @@ class GoogleQueue:
     def enqueue(self, request_id, route, payload_sha256, *, reserve_units, catalog_revision,
                 mode="strict_attested"):
         _need(type(mode) is str and mode in MODES, "invalid_mode")
-        _need(_route(route)[0] != "studio_ui", "ui_mode_required")
+        _need(not _is_ui_route(_route(route)[0]), "ui_mode_required")
         return self._enqueue(request_id, route, payload_sha256, reserve_units=reserve_units,
                              catalog_revision=catalog_revision, mode=mode)
 
@@ -293,7 +314,7 @@ class GoogleQueue:
             # No Google interface integrated here independently attests executed model AND effort.
             _need(row["mode"] != "strict_attested", "independent_attestation_unavailable")
             if ui_config is None:
-                _need(row["mode"] != "ui_observed" and row["provider"] != "studio_ui", "ui_mode_required")
+                _need(row["mode"] != "ui_observed" and not _is_ui_route(row["provider"]), "ui_mode_required")
             else:
                 _need(row["mode"] == "ui_observed" and row["provider"] == "studio_ui", "ui_mode_required")
                 self._ui_authorized(db, row["account"])
@@ -329,7 +350,7 @@ class GoogleQueue:
         with self._tx() as db:
             row = self._job(db, request_id)
             _need(row["state"] == "dispatching", "not_dispatching")
-            _need(row["mode"] != "ui_observed" and row["provider"] != "studio_ui", "ui_mode_required")
+            _need(row["mode"] != "ui_observed" and not _is_ui_route(row["provider"]), "ui_mode_required")
             _need(hmac.compare_digest(_digest(lease), row["lease_digest"]), "invalid_lease")
             if outcome == "received":
                 mismatch = ((reported_model is not None and row["model"] != reported_model)
