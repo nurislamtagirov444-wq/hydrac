@@ -94,6 +94,7 @@ class RelayStore:
                 PRIMARY KEY(operation,outcome))""")
             db.execute("INSERT OR IGNORE INTO ssfx_relay_config(id,manifest) VALUES(1,?)", (self._manifest,))
             self._check_manifest(db)
+            self._continuity_schema(db)
 
     @property
     def roster(self):
@@ -267,6 +268,17 @@ class RelayStore:
             if prior is not None:
                 _check(prior == (digest,), "delivery receipt collision")
                 return False
+            managed = db.execute("SELECT armed FROM cx_hold WHERE op=?",
+                                 (intent.operation_id,)).fetchone()
+            if managed is not None:
+                _check(managed[0] == 1, "continuity_not_armed")
+                # The pre-send checkpoint has already conservatively set UNKNOWN.
+                # A mere delivery or timeout receipt may be retained, not used to
+                # release the hold or authorize a repeat.
+                if row[2] == "unknown" and outcome in {"delivered", "unknown"}:
+                    db.execute("INSERT INTO ssfx_relay_delivery_receipts(operation,outcome,receipt_digest) VALUES(?,?,?)",
+                               (intent.operation_id, outcome, digest))
+                    return True
             allowed = {
                 "claimed": {"delivered", "observed", "unknown", "definitive_non_execution"},
                 "delivered": {"observed", "unknown"},
@@ -298,3 +310,316 @@ class RelayStore:
                     db.execute("SELECT count(*) FROM ssfx_relay_unverified").fetchone()[0],
                     "runtime_verified_workers": 0, "runtime_verified_tasks": 0,
                     "runtime_verification": "not_connected"}
+
+    # A continuity row refines exactly one existing strict logical delivery.
+    # Trusted host inputs: authenticated principal keys, active journal, fresh
+    # authority/plan and the host's fixed, authoritative shared budget group
+    # (never an agent-selected or invented pool), and a nondecreasing clock.
+    # Local pool accounting is not provider quota or execution authorization.
+    # No method authenticates or dispatches remotely.
+    # Legacy-only claims have no path/principal/pool metadata. A trusted host
+    # must fence unmanaged execution sharing these resources before enabling
+    # continuity; this is not cross-API resource accounting or dispatch authority.
+    @staticmethod
+    def _continuity_schema(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS cx_pool(
+            id TEXT PRIMARY KEY, budget INTEGER NOT NULL, capacity INTEGER NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS cx_hold(
+            op TEXT PRIMARY KEY, source_sha TEXT NOT NULL, spec_rev TEXT NOT NULL,
+            pool TEXT NOT NULL, units INTEGER NOT NULL,
+            plan_sha TEXT NOT NULL, authority TEXT NOT NULL, wp TEXT NOT NULL,
+            rp TEXT NOT NULL, worker TEXT NOT NULL, reviewer TEXT NOT NULL,
+            paths TEXT NOT NULL, lease TEXT NOT NULL, reserved INTEGER NOT NULL,
+            expires INTEGER NOT NULL, updated INTEGER NOT NULL,
+            armed INTEGER NOT NULL, released TEXT)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS cx_lease(
+            digest TEXT PRIMARY KEY, op TEXT NOT NULL, plan_sha TEXT NOT NULL,
+            authority TEXT NOT NULL, wp TEXT NOT NULL, rp TEXT NOT NULL,
+            reserved INTEGER NOT NULL, expires INTEGER NOT NULL,
+            armed_at INTEGER, released_at INTEGER, release_reason TEXT)""")
+
+    @staticmethod
+    def _cx_time(value):
+        _check(type(value) is int and 0 <= value <= 2**53-1, "continuity_invalid_clock")
+
+    @staticmethod
+    def _cx_lease_digest(lease_id):
+        _check(type(lease_id) is str and DIGEST.fullmatch(lease_id), "continuity_invalid_lease")
+        return hashlib.sha256(lease_id.encode("ascii")).hexdigest()
+
+    def _cx_coordinator(self, trusted_source):
+        p = self.roster.get(trusted_source) if type(trusted_source) is str else None
+        _check(p is not None and p[2] == "coordinator", "continuity_not_authorized")
+
+    def _cx_binding(self, raw_intent, journal, compiled, payload_bytes, plan,
+                    authority_revision, worker_principal, reviewer_principal):
+        from .delivery_contract import validate_compiled_intent
+        from .coordination import path_ok, within
+        from .team_policy import PLANNED_SLOTS
+        intent = validate_intent(raw_intent, journal)
+        validate_compiled_intent(intent, compiled, payload_bytes)
+        _check(type(authority_revision) is str and DIGEST.fullmatch(authority_revision),
+               "continuity_invalid_authority")
+        keys = {"status", "reason", "worker", "reviewer", "task_id", "base_sha",
+                "paths", "required_capabilities", "budget", "dispatch", "authority_granted"}
+        _check(type(plan) is dict and set(plan) == keys and plan["status"] == "planned"
+               and plan["reason"] == "eligible_pair" and plan["dispatch"] is False
+               and plan["authority_granted"] is False and plan["task_id"] == intent.task_id
+               and plan["base_sha"] == intent.source_sha and plan["worker"] == intent.recipient
+               and plan["worker"] in PLANNED_SLOTS and plan["reviewer"] in PLANNED_SLOTS
+               and "D1-07" not in (plan["worker"], plan["reviewer"])
+               and plan["worker"] != plan["reviewer"], "continuity_plan_mismatch")
+        _check(type(worker_principal) is str and type(reviewer_principal) is str
+               and worker_principal == self._delivery_source(intent)
+               and worker_principal != reviewer_principal, "continuity_principal_mismatch")
+        reviewer = self.roster.get(reviewer_principal)
+        _check(reviewer is not None and reviewer[0] == plan["reviewer"]
+               and reviewer[2] == "verifier", "continuity_principal_mismatch")
+        paths, caps, units = plan["paths"], plan["required_capabilities"], plan["budget"]
+        _check(type(units) is int and 1 <= units <= 100000 and type(paths) is list
+               and 1 <= len(paths) <= 32 and all(path_ok(p) for p in paths)
+               and type(caps) is list and len(caps) <= 32
+               and all(type(c) is str and LABEL.fullmatch(c) for c in caps)
+               and caps == sorted(set(caps)), "continuity_plan_mismatch")
+        folded = sorted(p.casefold() for p in paths)
+        _check(not any(within(p, q) or within(q, p) for i, p in enumerate(folded)
+                       for q in folded[i+1:]), "continuity_plan_mismatch")
+        return intent, hashlib.sha256(_json(plan).encode("utf-8")).hexdigest(), folded
+
+    def reserve_continuity(self, raw_intent, journal, *, trusted_source, compiled,
+                           payload_bytes, plan, authority_revision, worker_principal,
+                           reviewer_principal, pool, budget_limit, capacity_limit,
+                           lease_id, now, expires_at):
+        """Return True only for a new unarmed reservation, never a dispatch permit.
+
+        The trusted coordinator supplies a fresh single-use 64-hex fencing ID.
+        Cancellation or pre-arm expiry can release the local lease explicitly.
+        A new lease may rebind the plan only on the same never-armed intent/pool.
+        It cannot change the strict recipient, host, operation, nonce, task or
+        any other immutable intent field. No reroute or retry is authorized.
+        At arm its budget is charged once, conservatively even on nonexecution.
+        The strict tombstone is permanent after arm, including nonexecution.
+        Capacity is the pool's count of unresolved operations, not a head count.
+        Strict observation proves delivery, not completion; observed work retains
+        its holds until an independently verified completion integration exists.
+        This version has no completion-based release API.
+        """
+        from .coordination import within
+        self._cx_coordinator(trusted_source)
+        intent, plan_sha, paths = self._cx_binding(raw_intent, journal, compiled,
+            payload_bytes, plan, authority_revision, worker_principal, reviewer_principal)
+        self._cx_time(now); self._cx_time(expires_at)
+        _check(type(pool) is str and LABEL.fullmatch(pool)
+               and type(budget_limit) is int and 1 <= budget_limit <= 10**12
+               and type(capacity_limit) is int and 1 <= capacity_limit <= MAX_ACCEPTED,
+               "continuity_invalid_pool")
+        op, lease = intent.operation_id, self._cx_lease_digest(lease_id)
+        strict = (intent.sha256, intent.nonce_sha256, intent.owner_task,
+                  intent.task_id, trusted_source, intent.host_id)
+        units = plan["budget"]
+        values = (pool, units, plan_sha, authority_revision, worker_principal,
+                  reviewer_principal, plan["worker"], plan["reviewer"], _json(paths), lease)
+        with self._tx(write=True) as db:
+            self._check_manifest(db)
+            db.row_factory = sqlite3.Row
+            delivery = db.execute("""SELECT intent_digest,nonce_digest,owner_task,task_id,
+                claim_source,receipt_source,state FROM ssfx_relay_deliveries WHERE operation=?""",
+                (op,)).fetchone()
+            old = db.execute("SELECT * FROM cx_hold WHERE op=?", (op,)).fetchone()
+            if delivery is not None:
+                _check(tuple(delivery)[:6] == strict, "continuity_operation_collision")
+                _check(old is not None, "continuity_legacy_claim_unknown")
+            cfg = db.execute("SELECT budget,capacity FROM cx_pool WHERE id=?", (pool,)).fetchone()
+            _check(cfg is None or tuple(cfg) == (budget_limit, capacity_limit),
+                   "continuity_pool_mismatch")
+            if old is not None:
+                _check(now >= old["updated"], "continuity_clock_rollback")
+                _check(old["pool"] == pool, "continuity_operation_collision")
+                if old["lease"] == lease:
+                    old_values = tuple(old[k] for k in ("pool","units","plan_sha","authority",
+                        "wp","rp","worker","reviewer","paths","lease"))
+                    _check(old_values == values and expires_at == old["expires"],
+                           "continuity_operation_collision")
+                    return False
+                _check(not old["armed"] and old["released"] is not None
+                       and delivery["state"] == "claimed", "continuity_operation_collision")
+            else:
+                _check(delivery is None, "continuity_legacy_claim_unknown")
+                _check(not db.execute("""SELECT 1 FROM ssfx_relay_deliveries
+                    WHERE nonce_digest=? OR (owner_task=? AND task_id=?)""",
+                    (intent.nonce_sha256, intent.owner_task, intent.task_id)).fetchone(),
+                    "continuity_operation_collision")
+            _check(0 < expires_at - now <= 86400, "continuity_invalid_expiry")
+            _check(not db.execute("SELECT 1 FROM cx_lease WHERE digest=?", (lease,)).fetchone(),
+                   "continuity_lease_reused")
+            _check(db.execute("SELECT count(*) FROM cx_lease").fetchone()[0] < MAX_ACCEPTED,
+                   "continuity_history_capacity")
+            # All checks and updates run under the same BEGIN IMMEDIATE. Never
+            # consult an externally reconstructed 'active rows' list for exclusion.
+            active = list(db.execute("SELECT * FROM cx_hold WHERE released IS NULL"))
+            for h in active:
+                _check(not any(within(p,q) or within(q,p) for p in paths
+                               for q in json.loads(h["paths"])), "continuity_path_conflict")
+                _check(not ({worker_principal, reviewer_principal} & {h["wp"],h["rp"]})
+                       and not ({plan["worker"],plan["reviewer"]} & {h["worker"],h["reviewer"]}),
+                       "continuity_principal_busy")
+            _check(sum(h["pool"] == pool for h in active) < capacity_limit, "continuity_capacity_exceeded")
+            spent = db.execute("SELECT COALESCE(SUM(units),0) FROM cx_hold WHERE pool=? AND armed=1",
+                               (pool,)).fetchone()[0]
+            reserved = sum(h["units"] for h in active if h["pool"] == pool and not h["armed"])
+            _check(spent + reserved + units <= budget_limit, "continuity_budget_exceeded")
+            if old is None:
+                _check(db.execute("SELECT count(*) FROM ssfx_relay_deliveries").fetchone()[0]
+                       < MAX_ACCEPTED, "strict delivery capacity")
+                db.execute("""INSERT INTO ssfx_relay_deliveries
+                    (operation,intent_digest,nonce_digest,owner_task,task_id,claim_source,receipt_source,state)
+                    VALUES(?,?,?,?,?,?,?,'claimed')""", (op,*strict))
+            if cfg is None:
+                db.execute("INSERT INTO cx_pool VALUES(?,?,?)", (pool,budget_limit,capacity_limit))
+            db.execute("""INSERT INTO cx_lease
+                (digest,op,plan_sha,authority,wp,rp,reserved,expires)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                (lease,op,plan_sha,authority_revision,worker_principal,reviewer_principal,now,expires_at))
+            db.execute("""INSERT OR REPLACE INTO cx_hold
+                (op,source_sha,spec_rev,pool,units,plan_sha,authority,wp,rp,worker,reviewer,paths,lease,
+                 reserved,expires,updated,armed,released) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,NULL)""",
+                (op,intent.source_sha,intent.spec_rev,*values,now,expires_at,now))
+            return True
+
+    def arm_continuity(self, raw_intent, journal, *, trusted_source, compiled, payload_bytes,
+                       plan, authority_revision, worker_principal, reviewer_principal,
+                       lease_id, now, authorized):
+        """Checkpoint uncertainty before any possible side effect. Only the single
+        successful caller gets True, after commit. This does not send anything.
+        Loss of this return value is indistinguishable from an attempted send.
+        """
+        self._cx_coordinator(trusted_source)
+        _check(authorized is True, "continuity_not_authorized")
+        self._cx_time(now)
+        lease = self._cx_lease_digest(lease_id)
+        intent, plan_sha, _ = self._cx_binding(raw_intent, journal, compiled, payload_bytes,
+            plan, authority_revision, worker_principal, reviewer_principal)
+        op = intent.operation_id
+        with self._tx(write=True) as db:
+            self._check_manifest(db)
+            db.row_factory = sqlite3.Row
+            row = self._cx_row(db, op)
+            _check(row is not None, "continuity_not_reserved")
+            _check(row["lease"] == lease, "continuity_lease_mismatch")
+            _check(not row["armed"] and row["released"] is None and row["strict_state"] == "claimed",
+                   "continuity_not_reserved")
+            _check(now >= row["updated"], "continuity_clock_rollback")
+            _check(now < row["expires"], "continuity_lease_expired")
+            _check((row["intent_digest"], row["claim_source"], row["plan_sha"], row["authority"],
+                    row["wp"], row["rp"]) ==
+                   (intent.sha256, trusted_source, plan_sha, authority_revision,
+                    worker_principal, reviewer_principal), "continuity_plan_mismatch")
+            db.execute("UPDATE cx_lease SET armed_at=? WHERE digest=?", (now,lease))
+            db.execute("UPDATE cx_hold SET armed=1,updated=? WHERE op=?", (now, op))
+            db.execute("UPDATE ssfx_relay_deliveries SET state='unknown' WHERE operation=?", (op,))
+            return True
+
+    @staticmethod
+    def _cx_row(db, op):
+        return db.execute("""SELECT h.*, d.state AS strict_state, d.intent_digest,
+            d.claim_source, d.owner_task, d.task_id FROM cx_hold h
+            JOIN ssfx_relay_deliveries d ON d.operation=h.op WHERE h.op=?""", (op,)).fetchone()
+
+    def release_continuity(self, operation_id, *, trusted_source, lease_id, reason, now):
+        """Explicit coordinator release, never automatic retry. A post-arm
+        nonexecution needs original independently recorded strict receipt. Its
+        strict op/nonce/logical tombstone stays closed; no automatic reissue."""
+        self._cx_coordinator(trusted_source)
+        _check(type(operation_id) is str and DELIVERY.fullmatch(operation_id),
+               "continuity_invalid_operation")
+        _check(type(reason) is str and reason in {"cancelled","revoked","expired","definitive_non_execution"},
+               "continuity_invalid_release")
+        self._cx_time(now)
+        lease = self._cx_lease_digest(lease_id)
+        with self._tx(write=True) as db:
+            self._check_manifest(db)
+            db.row_factory = sqlite3.Row
+            row = self._cx_row(db, operation_id)
+            _check(row is not None, "continuity_not_reserved")
+            _check(row["claim_source"] == trusted_source, "continuity_not_authorized")
+            _check(row["lease"] == lease, "continuity_lease_mismatch")
+            _check(now >= row["updated"], "continuity_clock_rollback")
+            if row["released"] is not None:
+                _check(row["released"] == reason, "continuity_release_collision")
+                return False
+            if row["armed"]:
+                _check(reason == "definitive_non_execution"
+                       and row["strict_state"] == reason and db.execute(
+                           "SELECT 1 FROM ssfx_relay_delivery_receipts WHERE operation=? AND outcome=?",
+                           (operation_id,reason)).fetchone() is not None, "continuity_hold_unknown")
+            else:
+                _check(row["strict_state"] == "claimed" and reason != "definitive_non_execution",
+                       "continuity_invalid_release")
+                _check(reason != "expired" or now >= row["expires"], "continuity_lease_active")
+            db.execute("UPDATE cx_lease SET released_at=?,release_reason=? WHERE digest=?", (now,reason,lease))
+            db.execute("UPDATE cx_hold SET released=?,updated=? WHERE op=?", (reason,now,operation_id))
+            return True
+
+    def checkpoint_continuity(self, operation_id, *, trusted_source, lease_id, now):
+        """Persist the coordinator's current lease clock high-water, not a permit.
+
+        The trusted host must serialize time observations with checkpointing
+        before relying on an expiry as authoritative, and supply a monotonic
+        clock across recovery. A projected future time is not a durable fence.
+        Checkpointing does not renew, release, or arm the lease.
+        """
+        self._cx_coordinator(trusted_source)
+        _check(type(operation_id) is str and DELIVERY.fullmatch(operation_id),
+               "continuity_invalid_operation")
+        self._cx_time(now)
+        lease = self._cx_lease_digest(lease_id)
+        with self._tx(write=True) as db:
+            self._check_manifest(db)
+            db.row_factory = sqlite3.Row
+            row = self._cx_row(db, operation_id)
+            _check(row is not None, "continuity_not_reserved")
+            _check(row["claim_source"] == trusted_source, "continuity_not_authorized")
+            _check(row["lease"] == lease, "continuity_lease_mismatch")
+            _check(row["released"] is None, "continuity_not_reserved")
+            _check(now >= row["updated"], "continuity_clock_rollback")
+            if now == row["updated"]:
+                return False
+            db.execute("UPDATE cx_hold SET updated=? WHERE op=?", (now, operation_id))
+            return True
+
+    def continuity_state(self, operation_id, *, now):
+        """Read-only recovery projection; expiry never clears a hold.
+
+        Only the coordinator's explicit durable checkpoint or another
+        committed transition advances the clock high-water. A read at a
+        supplied time is neither a fence nor evidence that a lease was unused.
+        """
+        self._cx_time(now)
+        _check(type(operation_id) is str and DELIVERY.fullmatch(operation_id),
+               "continuity_invalid_operation")
+        with self._tx() as db:
+            self._check_manifest(db)
+            db.row_factory = sqlite3.Row
+            row = self._cx_row(db, operation_id)
+            if row is None:
+                return None
+            _check(now >= row["updated"], "continuity_clock_rollback")
+            if row["released"] is not None:
+                state, reason = "released", row["released"]
+            elif row["armed"] and row["strict_state"] == "observed":
+                state, reason = "observed", "strict_observation"
+            elif row["armed"] and row["strict_state"] == "definitive_non_execution":
+                state, reason = "definitive_non_execution", "coordinator_release_required"
+            elif row["armed"]:
+                state, reason = "unknown", "armed_outcome_unknown"
+            else:
+                state, reason = "reserved", ("lease_expired_unarmed" if now >= row["expires"] else "lease_active")
+            return {"operation_id": operation_id, "owner_task": row["owner_task"],
+                    "task_id": row["task_id"], "intent_digest": row["intent_digest"],
+                    "source_sha": row["source_sha"], "spec_rev": row["spec_rev"],
+                    "plan_digest": row["plan_sha"], "authority_revision": row["authority"],
+                    "state": state, "reason": reason, "reserved_at": row["reserved"],
+                    "expires_at": row["expires"], "checkpoint_at": row["updated"],
+                    "holds_resources": state != "released",
+                    "attempt_consumed": bool(row["armed"]), "retry_allowed": False,
+                    "dispatch_authorized": False, "verified_live": False}
