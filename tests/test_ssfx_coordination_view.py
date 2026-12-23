@@ -158,7 +158,7 @@ class CoordinationViewTests(unittest.TestCase):
     def test_pending_blocked_manual_only_are_not_active(self):
         manifest = fixture()
         manifest["participants"][4]["transport"] = "blocked"
-        manifest["participants"][5]["schedule"] = "manual_only"
+        manifest["participants"][5]["schedule"] = "reported_manual_only"
         rows = by_id(render(manifest))
         self.assertEqual(rows["G1"]["disposition"], "blocked")
         self.assertEqual(rows["G2"]["disposition"], "manual_only")
@@ -170,6 +170,46 @@ class CoordinationViewTests(unittest.TestCase):
         self.assertEqual(summary["manual_only_count"], 1)
         self.assertEqual(summary["pending_count"], 1)
         self.assertIsNone(summary["observed_wake_count"])
+
+    def test_cross_module_contract_with_actual_d2_validator(self):
+        # Integration dependency: D2's exact coordination_round.py must be
+        # integrated before running this test; no copied validator or mock.
+        from ssfx.coordination_round import validate_manifest
+        original = fixture()
+        validated = validate_manifest(original, expected_base=BASE)
+        self.assertEqual(validated["participant_count"], 9)
+        self.assertEqual(len(render(original)["rows"]), 9)
+        for transport in ("historical_roundtrip", "awaiting_ack", "correlated_ack", "blocked"):
+            for schedule in ("reported_event", "reported_created", "reported_available",
+                             "unknown", "reported_manual_only", "observed_wake"):
+                with self.subTest(transport=transport, schedule=schedule):
+                    manifest = fixture()
+                    manifest["participants"][4].update(transport=transport, schedule=schedule)
+                    validate_manifest(manifest, expected_base=BASE)
+                    view = render(manifest)
+                    row = by_id(view)["G1"]
+                    self.assertEqual(row["transport"], transport)
+                    self.assertEqual(row["schedule"], schedule)
+                    self.assertEqual(row["wake_status"], "unknown")
+                    self.assertIsNone(view["summary"]["observed_wake_count"])
+                    self.assertIs(view["dispatch"], False)
+                    if transport == "blocked":
+                        self.assertEqual(row["disposition"], "blocked")
+                    elif schedule == "reported_manual_only":
+                        self.assertEqual(row["disposition"], "manual_only")
+
+    def test_obsolete_vocabulary_rejected(self):
+        for field, value in (("schedule", "manual_only"), ("schedule", "blocked"),
+                             ("transport", "manual_only"), ("transport", "local")):
+            with self.subTest(field=field, value=value):
+                manifest = fixture()
+                manifest["participants"][4][field] = value
+                with self.assertRaises(ValueError):
+                    render(manifest)
+        manifest = fixture()
+        manifest["participants"][0]["schedule"] = "observed_wake"
+        with self.assertRaises(ValueError):
+            render(manifest)
 
     def test_projection_does_not_mutate_or_retain_result_rows(self):
         manifest = fixture()

@@ -32,12 +32,11 @@ _ROSTER = {
     "G5": ("gemini_agent", 12, None),
 }
 _TRANSPORT = (
-    "local", "historical_roundtrip", "awaiting_ack",
-    "correlated_ack", "blocked", "manual_only",
+    "historical_roundtrip", "awaiting_ack", "correlated_ack", "blocked",
 )
 _SCHEDULE = (
-    "event", "reported_event", "unknown", "reported_created",
-    "reported_available", "blocked", "manual_only",
+    "reported_event", "unknown", "reported_created",
+    "reported_available", "reported_manual_only", "observed_wake",
 )
 _SHA = re.compile(r"[0-9a-f]{40}", re.ASCII)
 _UTC = re.compile(
@@ -101,9 +100,9 @@ def _ack_status(transport, freshness):
 
 
 def _disposition(transport, schedule, freshness):
-    if "blocked" in (transport, schedule):
+    if transport == "blocked":
         return "blocked"
-    if "manual_only" in (transport, schedule):
+    if schedule == "reported_manual_only":
         return "manual_only"
     if transport == "awaiting_ack":
         return "pending"
@@ -159,8 +158,11 @@ def project_coordination(manifest, *, host_validated=False, observed_at=None,
         else:
             _require(type(entry["weight"]) is int and entry["weight"] == weight)
         transport, schedule = entry["transport"], entry["schedule"]
-        _require(type(transport) is str and transport in _TRANSPORT)
-        _require(type(schedule) is str and schedule in _SCHEDULE)
+        _require(type(transport) is str and type(schedule) is str)
+        if pid == "D1":
+            _require(transport == "local" and schedule == "event")
+        else:
+            _require(transport in _TRANSPORT and schedule in _SCHEDULE)
         projected[pid] = {
             "id": pid,
             "kind": kind,
