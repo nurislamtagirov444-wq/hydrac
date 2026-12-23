@@ -68,6 +68,7 @@ jobs:
           test_ssfx_context_budget test_ssfx_context_benchmark test_ssfx_z11_adversarial test_ssfx_hq_cli
           test_ssfx_delivery_contract test_ssfx_z13_relay test_ssfx_z13_google test_ssfx_z13_delivery_benchmark
           test_ssfx_team_policy test_ssfx_tool_router test_ssfx_team_cli test_ssfx_z14_team_stress
+          test_ssfx_z15_continuity test_ssfx_z15_channel test_ssfx_z15_audit test_ssfx_z15_integration
           """.split())
           path=Path("coordination/task-journal.json")
           tasks=json.loads(path.read_text(encoding="utf-8"))["tasks"]
@@ -148,6 +149,28 @@ jobs:
                       raise SystemExit("Z14 stress coverage/truth mismatch")
                   if "Ran 8 tests" not in run.stderr or "skipped" in run.stderr:
                       raise SystemExit("Z14 stress method count changed or skipped")
+                  total+=8
+                  continue
+              if p.stem == "test_ssfx_z15_integration":
+                  run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
+                                     text=True,capture_output=True,timeout=120)
+                  print(run.stdout,end="")
+                  print(run.stderr,end="")
+                  if run.returncode: raise SystemExit("Z15 continuity integration failed")
+                  rows=[json.loads(line[len("Z15_CONTINUITY "):]) for line in run.stdout.splitlines()
+                        if line.startswith("Z15_CONTINUITY ")]
+                  if len(rows)!=1: raise SystemExit("Missing or repeated Z15 continuity report")
+                  report=rows[0]
+                  families={k:8 for k in ("reservation","concurrency","budget","prearm",
+                                          "unknown","channel","handoff","audit")}
+                  if (report["cases_per_family"]!=families or report["total"]!=64
+                          or report["failures"]!=0 or report["provider_calls"]!=0
+                          or report["synthetic_only"] is not True
+                          or report["dispatch_authorized"] is not False
+                          or report["identity_attested"] is not False):
+                      raise SystemExit("Z15 continuity coverage/truth mismatch")
+                  if "Ran 8 tests" not in run.stderr or "skipped" in run.stderr:
+                      raise SystemExit("Z15 integration method count changed or skipped")
                   total+=8
                   continue
               suite=unittest.TestLoader().discover("tests",pattern=p.name)
