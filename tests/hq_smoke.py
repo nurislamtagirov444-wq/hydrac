@@ -1,0 +1,329 @@
+"""Local deterministic browser and screenshot smoke checks for the Z12 HQ app.
+No Selenium/Playwright packages, remote WebDriver, browser profile, or provider calls.
+"""
+import base64
+from contextlib import contextmanager
+import functools
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.request import Request, build_opener, ProxyHandler
+from urllib.error import HTTPError
+
+
+OPENER = build_opener(ProxyHandler({}))
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def request(base, path, method="GET", body=None, timeout=15):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req = Request(base + path, data=data, method=method,
+                  headers={"Content-Type": "application/json"} if data else {})
+    try:
+        with OPENER.open(req, timeout=timeout) as response:
+            payload = json.loads(response.read())
+    except HTTPError as exc:
+        try:
+            details = json.loads(exc.read(65536)).get("value",{})
+            message = str(details.get("message",""))[:500]
+        except (ValueError,TypeError,AttributeError):
+            message = ""
+        raise AssertionError(f"WebDriver {method} {path.rsplit('/',1)[-1]} HTTP {exc.code}: {message}") from exc
+    value = payload.get("value")
+    require(not (isinstance(value, dict) and value.get("error")),
+            "WebDriver returned error")
+    return value
+
+
+def wait_until(fn, *, seconds=10, message="browser condition timed out"):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if result := fn():
+            return result
+        time.sleep(0.1)
+    raise AssertionError(message)
+
+
+class Driver:
+    def __init__(self, base, browser, profile):
+        self.base = base
+        capabilities = {"browserName": "chrome",
+                        "goog:loggingPrefs": {"browser": "ALL"},
+                        "goog:chromeOptions": {"binary": browser,
+                            "args": ["--headless=new", "--disable-gpu",
+                                     "--disable-dev-shm-usage", "--no-first-run",
+                                     "--no-default-browser-check",
+                                     "--disable-background-networking",
+                                     "--disable-sync", "--no-sandbox",
+                                     "--user-data-dir="+str(profile)],
+                            "prefs": {"download.default_directory": str(profile.parent/"downloads"),
+                                      "download.prompt_for_download": False,
+                                      "download.directory_upgrade": True}}}
+        result = request(base, "/session", "POST",
+                         {"capabilities": {"alwaysMatch": capabilities}}, timeout=30)
+        self.session = result["sessionId"]
+
+    def command(self, suffix, method="GET", body=None, timeout=15):
+        return request(self.base, "/session/"+self.session+suffix, method, body, timeout)
+
+    def evaluate(self, script, *args):
+        return self.command("/execute/sync", "POST", {"script": script, "args": args})
+
+    def element(self, selector):
+        value = self.command('/element', 'POST', {'using':'css selector','value':selector})
+        return value['element-6066-11e4-a52e-4f735466cecf']
+
+    def click(self, selector):
+        self.command('/element/'+self.element(selector)+'/click', 'POST', {})
+
+    def file(self, selector, path):
+        element = self.element(selector)
+        self.command('/element/'+element+'/value', 'POST', {'text':str(path.absolute()),'value':list(str(path.absolute()))})
+
+    def navigate(self, url):
+        self.command("/url", "POST", {"url": url})
+
+    def cdp(self, cmd, params):
+        return self.command("/goog/cdp/execute", "POST", {"cmd": cmd, "params": params})
+
+    def viewport(self, width, height, mobile=False):
+        self.cdp("Emulation.setDeviceMetricsOverride",
+                 {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": mobile})
+        wait_until(lambda: self.evaluate("return innerWidth===arguments[0] && innerHeight===arguments[1]",
+                                         width, height),
+                   message="exact browser viewport unavailable")
+
+    def screenshot(self, path, width, height):
+        data = base64.b64decode(self.command("/screenshot"), validate=True)
+        require(data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR",
+                "invalid screenshot PNG")
+        require(struct.unpack(">II", data[16:24]) == (width, height),
+                "incorrect screenshot dimensions")
+        require(len(data) > 1024, "screenshot unexpectedly small")
+        path.write_bytes(data)
+
+    def close(self):
+        self.command("", "DELETE")
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+
+@contextmanager
+def browser_session(app, browser, driver_binary):
+    with tempfile.TemporaryDirectory(prefix="ssfx-z12-") as tmp:
+        path = Path(tmp)
+        (path/"downloads").mkdir()
+        handler = functools.partial(QuietHandler, directory=str(app))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            driver_port = sock.getsockname()[1]
+        base = f"http://127.0.0.1:{driver_port}"
+        log = path/"driver.log"
+        with log.open("wb") as stream:
+            proc = subprocess.Popen([driver_binary, f"--port={driver_port}",
+                                     "--allowed-ips=127.0.0.1"],
+                                    stdout=stream, stderr=subprocess.STDOUT)
+        def ready():
+            try:
+                return request(base, "/status", timeout=1).get("ready")
+            except OSError:
+                return False
+        session = None
+        try:
+            wait_until(ready, message="ChromeDriver not ready")
+            session = Driver(base, browser, path/"profile")
+            yield session, f"http://127.0.0.1:{server.server_port}/", path/"downloads"
+        finally:
+            try:
+                if session is not None:
+                    session.close()
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+
+def row_count(driver):
+    return driver.evaluate("return document.querySelectorAll('#task-list .task-row').length")
+
+
+def text(driver, selector):
+    return driver.evaluate("return document.querySelector(arguments[0]).innerText", selector)
+
+
+def set_control(driver, selector, value, event):
+    driver.evaluate("const el=document.querySelector(arguments[0]);el.value=arguments[1];"
+                    "el.dispatchEvent(new Event(arguments[2], {bubbles:true}));",
+                    selector, value, event)
+
+
+def writable_snapshot(snapshot):
+    return json.loads(json.dumps(snapshot))
+
+
+def smoke(app, snapshot_path, output, browser, driver_binary):
+    require(os.getuid() != 0 and {name for _, name in socket.if_nameindex()} == {"lo"},
+            "browser smoke requires non-root loopback only")
+    output.mkdir(parents=True, exist_ok=True)
+    generated = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    require(generated["schema"]=="ssfx.hq.snapshot.v1", "unexpected CLI snapshot schema")
+    require([t["number"] for t in generated["journal"]["tasks"]] == list(range(1,18)),
+            "journal tasks mismatch")
+    next_task = next((t["number"] for t in generated["journal"]["tasks"] if not t["reported"]), None)
+    require(next_task is not None and next_task < 17, "fixture requires an unfinished task and later queued row")
+    with browser_session(app, browser, driver_binary) as (driver, url, downloads):
+        driver.navigate(url)
+        driver.cdp("Emulation.setEmulatedMedia", {"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
+        driver.viewport(1440, 900)
+        wait_until(lambda: row_count(driver)==17, message="initial journal rendering failed")
+        require(driver.evaluate("return [...document.querySelectorAll('#summary-grid .metric-value')].map(e=>e.innerText)")
+                == ["11/17","1","5","17"], "summary count mismatch")
+        require(driver.evaluate("return document.querySelectorAll('#roster-list .row').length")==17,
+                "roster count mismatch")
+        bundled_revision = text(driver, "#source-revision")
+        require(len(bundled_revision)==40, "revision not visible")
+        require("З12" in text(driver, "#task-detail h3"), "active task not selected")
+        require(driver.evaluate("return document.documentElement.scrollWidth <= innerWidth"),
+                "desktop horizontal overflow")
+        driver.screenshot(output/"hq-desktop.png", 1440, 900)
+
+        set_control(driver, "#task-filter", "queued", "change")
+        require(row_count(driver)==5, "queued filter count")
+        set_control(driver, "#task-search", "#13", "input")
+        require(row_count(driver)==1, "search count")
+        driver.click("#task-list .task-row")
+        require("З13" in text(driver, "#task-detail h3"), "task selection failed")
+        set_control(driver, "#task-search", "", "input")
+        set_control(driver, "#task-filter", "all", "change")
+        require(row_count(driver)==17, "filters did not reset")
+
+        # Local-only composer: execute UI events, not direct storage injection.
+        sample = "Синтетический черновик <b id=smoke-inert>текст</b>"
+        require(driver.evaluate("return [...document.querySelectorAll(\'#draft-task option\')].map(e=>e.value)")==["12"],
+                "queued task selectable for draft")
+        set_control(driver, "#draft-task", "12", "change")
+        set_control(driver, "#draft-priority", "high", "change")
+        set_control(driver, "#draft-command", sample, "input")
+        driver.click("#draft-save")
+        wait_until(lambda: sample in text(driver, "#draft-history"), message="draft not shown")
+        require(driver.evaluate("return document.getElementById('smoke-inert')===null"),
+                "draft HTML interpreted")
+        require("Не отправлен" in text(driver, "#notification"), "draft send disclaimer missing")
+        require(text(driver, "#source-revision")==bundled_revision and row_count(driver)==17,
+                "draft changed owner journal")
+        driver.click("#export-btn")
+        exported = downloads/"hq-local-drafts.json"
+        wait_until(exported.is_file, message="browser download missing")
+        data = json.loads(exported.read_text(encoding="utf-8"))
+        require(set(data)=={"schema","drafts"} and data["schema"]=="ssfx.hq.drafts.v1",
+                "export contains unexpected data")
+        require(len(data["drafts"])==1 and data["drafts"][0]["command"]==sample
+                and data["drafts"][0]["task"]==12 and data["drafts"][0]["priority"]=="high",
+                "draft export content mismatch")
+        require(set(data["drafts"][0])=={"id","task","command","priority","created_at"},
+                "unexpected draft export fields")
+        driver.file("#import-file", exported)
+        wait_until(lambda: "импортированы" in text(driver, "#notification").lower(),
+                   message="draft import failed")
+        require(driver.evaluate("return document.querySelectorAll('#draft-history .row').length")==1,
+                "duplicate import duplicated a draft")
+        driver.file("#import-file", snapshot_path)
+        wait_until(lambda: text(driver, "#source-revision")==generated["source"]["revision"],
+                   message="CLI snapshot import failed")
+        require("Локальный импорт" in text(driver, "#source-label"), "unverified source not labeled")
+        require(row_count(driver)==17 and ("З%d" % next_task) in text(driver, "#task-detail h3"),
+                "imported journal incorrect")
+        require("Устаревший" in text(driver, "#draft-history"), "changed source did not mark draft stale")
+        exported.unlink()
+        driver.click("#export-btn")
+        wait_until(lambda: "Нет актуальных черновиков" in text(driver, "#notification"),
+                   message="stale draft was exportable")
+        require(not exported.exists(), "stale draft download unexpectedly created")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            invalid = Path(tmp)/"invalid.json"
+            bad = writable_snapshot(generated)
+            bad["journal"]["tasks"][next_task]["implementation"]="in_progress"
+            invalid.write_text(json.dumps(bad), encoding="utf-8")
+            driver.file("#import-file", invalid)
+            wait_until(lambda: "Нарушена очередь" in text(driver, "#notification"),
+                       message="queue bypass not rejected")
+            require(text(driver, "#source-revision")==generated["source"]["revision"] and row_count(driver)==17,
+                    "bad import replaced known snapshot")
+            bad = writable_snapshot(generated)
+            bad["journal"]["tasks"][next_task-1]["evidence"][0]="https://example.invalid/synthetic"
+            invalid.write_text(json.dumps(bad), encoding="utf-8")
+            driver.file("#import-file", invalid)
+            wait_until(lambda: "Ссылка вне" in text(driver, "#notification"),
+                       message="foreign evidence URL not rejected")
+            require(text(driver, "#source-revision")==generated["source"]["revision"],
+                    "foreign evidence replaced known snapshot")
+            inert = writable_snapshot(generated)
+            inert["journal"]["tasks"][next_task-1]["title"]="<b id=smoke-inert>Синтетика</b>"
+            invalid.write_text(json.dumps(inert), encoding="utf-8")
+            driver.file("#import-file", invalid)
+            wait_until(lambda: "<b id=smoke-inert>" in text(driver,"#task-detail h3"),
+                       message="literal markup not preserved")
+            require(driver.evaluate("return document.getElementById('smoke-inert')===null"),
+                    "snapshot HTML interpreted")
+            driver.file("#import-file", snapshot_path)
+            wait_until(lambda: "<b id=smoke-inert>" not in text(driver, "#task-detail h3"),
+                       message="valid snapshot did not restore")
+
+        # Actual installed service worker must control page before offline reload.
+        wait_until(lambda: driver.evaluate("return !!navigator.serviceWorker.controller"),
+                   seconds=20, message="service worker did not control app")
+        driver.cdp("Network.enable", {})
+        driver.cdp("Network.emulateNetworkConditions", {"offline":True,"latency":0,
+                    "downloadThroughput":0,"uploadThroughput":0})
+        driver.click("#refresh-btn")
+        wait_until(lambda: "Обновление не удалось" in text(driver, "#notification"),
+                   seconds=12, message="offline refresh failed to retain snapshot")
+        require(text(driver, "#source-revision")==generated["source"]["revision"],
+                "offline refresh replaced known snapshot")
+        driver.command("/refresh","POST",{})
+        wait_until(lambda: row_count(driver)==17, message="offline reload failed")
+        require(text(driver, "#source-revision")==bundled_revision,
+                "offline fallback is not bundled pinned snapshot")
+        require(sample in text(driver, "#draft-history"), "draft did not persist across reload")
+        require("Офлайн" in text(driver, "#offline-badge"), "offline state not disclosed")
+        driver.viewport(390, 844, mobile=True)
+        driver.evaluate("scrollTo({top:0,left:0,behavior:\"instant\"})")
+        require(driver.evaluate("return document.documentElement.scrollWidth <= innerWidth"),
+                "mobile horizontal overflow")
+        driver.screenshot(output/"hq-mobile.png", 390, 844)
+
+    print("Z12_HQ_BROWSER " + json.dumps({"tasks":17,"reports":11,"active_task":12,
+          "queued":5,"planned_slots":17,"desktop":[1440,900],"mobile":[390,844],
+          "search_filter_selection":True,"local_draft_export_import":True,
+          "invalid_snapshot_preserved":True,"inert_markup":True,"stale_export_blocked":True,"offline_reload":True,
+          "live_provider_calls":False}, sort_keys=True))
+
+
+if __name__=="__main__":
+    require(len(sys.argv)==6, "usage: hq_smoke.py app snapshot output chrome chromedriver")
+    smoke(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]),sys.argv[4],sys.argv[5])
