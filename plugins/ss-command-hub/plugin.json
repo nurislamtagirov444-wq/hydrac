@@ -1,0 +1,36 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ss-command-hub",
+  "version": "0.1.0",
+  "description": "Штаб трёх Dot: задачи и связь через GitHub с проверяемыми результатами.",
+  "author": {
+    "name": "SS FX"
+  },
+  "repository": "https://github.com/nurislamtagirov444-wq/hydrac",
+  "keywords": [
+    "coordination",
+    "github",
+    "agents",
+    "fx"
+  ],
+  "extensions": {
+    "com.openai": {
+      "apps": "./.app.json",
+      "interface": {
+        "displayName": "СС — штаб",
+        "shortDescription": "Штаб команд ИИ",
+        "longDescription": "Задачи, роли, GitHub-ящики команд, уведомления и подтверждённые результаты. Работает через существующий GitHub-коннектор; отдельные аккаунты подключаются каждый сам.",
+        "developerName": "SS FX",
+        "category": "Productivity",
+        "capabilities": [
+          "Interactive"
+        ],
+        "defaultPrompt": [
+          "СС: покажи актуальный штаб и статус задач.",
+          "СС: настрой входящие уведомления своей команды.",
+          "СС: распределить следующее задание."
+        ]
+      }
+    }
+  }
+}
