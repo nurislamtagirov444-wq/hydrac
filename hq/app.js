@@ -89,7 +89,7 @@
   const clear=n=>{if(n)n.replaceChildren();};
   const add=(parent,...nodes)=>{if(parent)parent.append(...nodes);};
   const txt=(id,value)=>{const n=$(id);if(n)n.textContent=value;};
-  const notify=msg=>txt("notification",msg);
+  const notify=msg=>{txt("notification",msg);txt("owner-notification",msg);};
   let current=snapshot(root.HQ_DATA),sourceLabel="Встроенный публичный снимок (не онлайн)", selected=current.journal.next_unreported||1,drafts=[],draftRevisions=new Map();
   try{const saved=localStorage.getItem(KEY);if(saved)drafts=parseImport(saved).value;if(!Array.isArray(drafts))drafts=[];}catch{drafts=[];}
   try{const rows=JSON.parse(localStorage.getItem(REV_KEY)||"[]");if(Array.isArray(rows)&&rows.length<=MAX_DRAFTS)for(const row of rows){if(Array.isArray(row)&&row.length===2&&drafts.some(d=>d.id===row[0])&&typeof row[1]==="string"&&/^[a-f0-9]{40}$/.test(row[1]))draftRevisions.set(row[0],row[1]);}}catch{}
@@ -101,6 +101,113 @@
   function renderTasks(){const host=$("task-list");clear(host);const rows=filterTasks(current.journal.tasks,$("task-filter")?.value||"all",$("task-search")?.value||"");for(const t of rows){const b=el("button",undefined,"task-row");b.type="button";b.setAttribute("aria-pressed",String(t.number===selected));b.append(el("strong","З"+t.number+" "+t.title),el("span",RU[t.implementation]+" · "+RU[t.acceptance],"task-meta"));b.addEventListener("click",()=>{selected=t.number;renderTasks();renderDetails();});add(host,b);}if(!rows.length)add(host,el("p","Задачи не найдены.","empty"));renderDetails();}
   function isCurrentDraft(d){try{activeDraft(d,current.journal,current.source.revision);return draftRevisions.get(d.id)===current.source.revision;}catch{return false;}}
   function renderDrafts(){const n=$("draft-history");clear(n);if(!drafts.length)add(n,el("p","Нет локальных черновиков.","empty"));for(const d of drafts){const row=el("div",undefined,"row");row.append(el("strong","З"+d.task+" · "+d.priority),el("p",d.command),el("small",d.created_at));if(!isCurrentDraft(d)){row.append(el("span","Устаревший или импортированный черновик · не отправлять","badge"));if(d.task===current.journal.next_unreported&&current.journal.tasks.some(t=>t.number===d.task&&t.implementation==="in_progress")){const review=el("button","Подтвердить локально для текущего снимка");review.type="button";review.addEventListener("click",()=>{try{activeDraft(d,current.journal,current.source.revision);draftRevisions.set(d.id,current.source.revision);const ok=persist();renderDrafts();notify(ok?"Черновик повторно проверен локально. Не отправлен.":"Черновик проверен только в памяти.");}catch(e){notify(e.message);}});row.append(review);}}const del=el("button","Удалить");del.type="button";del.addEventListener("click",()=>{drafts=drafts.filter(x=>x.id!==d.id);draftRevisions.delete(d.id);persist();renderDrafts();});row.append(del);add(n,row);}}
+  // Owner mode is a second view of current.journal, never another authority.
+  let ownerMode="active",ownerCommand="",ownerBinding=null,technicalBinding=null;
+  function ownerStatus(msg){txt("owner-notification",msg);txt("owner-command-status",msg);notify(msg);}
+  function ownerActive(){return current.journal.tasks.find(t=>t.number===current.journal.next_unreported&&t.implementation==="in_progress");}
+  function composeBinding(){return {revision:current.source.revision,task:ownerActive()?.number??null};}
+  function bindingCurrent(binding){const now=composeBinding();return !!binding&&now.task!==null&&binding.task===now.task&&binding.revision===now.revision;}
+  function checkComposition(value,binding,priority="normal"){
+    if(!bindingCurrent(binding))err("Черновик устарел. Подтвердите его для текущего задания или очистите текст.");
+    return activeDraft({id:"compose-preview",task:binding.task,command:value,priority,created_at:new Date().toISOString()},current.journal,binding.revision);
+  }
+  function captureTechnical(){const value=$("draft-command")?.value||"";if(!value)technicalBinding=null;else if(!technicalBinding)technicalBinding=composeBinding();}
+  function updateTechnicalCompose(){
+    const form=$("draft-form"),field=$("draft-command");if(!form||!field)return;captureTechnical();
+    let controls=$("technical-compose-controls");
+    if(!controls){controls=el("div",undefined,"row");controls.id="technical-compose-controls";
+      const reconfirm=el("button","Подтвердить текст для текущей задачи");reconfirm.id="technical-compose-reconfirm";reconfirm.type="button";
+      const clearButton=el("button","Очистить текст");clearButton.id="technical-compose-clear";clearButton.type="button";
+      const status=el("p","");status.id="technical-compose-status";status.setAttribute("role","status");
+      reconfirm.addEventListener("click",()=>{try{const next=composeBinding();checkComposition(field.value,next,$("draft-priority")?.value||"normal");technicalBinding=next;updateTechnicalCompose();notify("Текст подтверждён локально для текущей задачи. Не отправлен.");}catch(e){txt("technical-compose-status",e.message);notify(e.message);}});
+      clearButton.addEventListener("click",()=>{field.value="";technicalBinding=null;updateTechnicalCompose();});
+      controls.append(status,reconfirm,clearButton);form.append(controls);
+    }
+    const stale=!!field.value&&!bindingCurrent(technicalBinding),active=!!ownerActive();
+    const save=$("draft-save");if(save)save.disabled=!active||stale;
+    const reconfirm=$("technical-compose-reconfirm");if(reconfirm)reconfirm.disabled=!stale||!active;
+    const clearButton=$("technical-compose-clear");if(clearButton)clearButton.disabled=!field.value;
+    controls.hidden=!field.value;
+    txt("technical-compose-status",stale?"Текст сохранён, но устарел по задаче или ревизии. Подтвердите явно или очистите.":"Текст относится к текущему снимку. Не отправлен.");
+  }
+  function ownerCard(t,withEvidence=false){
+    const card=el("article",undefined,"card owner-task-card");
+    card.append(el("h3","З"+t.number+" · "+t.title),badge(t.implementation),badge(t.acceptance),el("p",t.remaining));
+    if(withEvidence){const ul=el("ul",undefined,"evidence-list");for(const ref of t.evidence){const a=el("a",ref);a.href=ref;a.target="_blank";a.rel="noopener noreferrer";const li=el("li");li.append(a);ul.append(li);}card.append(ul);}
+    return card;
+  }
+  function showTechnical(show,focus=false){
+    const simple=$("owner-view"),tech=$("technical-view");
+    if(simple)simple.hidden=show;if(tech)tech.hidden=!show;
+    if(focus){const target=show?$("owner-back"):$("owner-active");target?.focus();}
+  }
+  function renderOwner(){
+    const host=$("owner-content");if(!host)return;
+    const active=ownerActive(),next=current.journal.tasks.find(t=>t.number===current.journal.next_unreported);
+    const c=counts(current.journal.tasks);
+    txt("owner-current-label",active?"З"+active.number+" · "+active.title:next?"Следующая: З"+next.number+" · в очереди":"Все отчёты отражены в журнале");
+    txt("owner-source-label",sourceLabel+" · отчёты "+c.reported+"/"+c.total+" · "+current.source.observed_at);
+    const mappings={"owner-active":"active","owner-give-task":"compose","owner-completed":"completed","owner-problems":"problems","owner-reports":"reports"};
+    for(const [id,mode] of Object.entries(mappings))$(id)?.setAttribute("aria-current",String(mode===ownerMode));
+    clear(host);
+    if(ownerMode==="compose"){
+      add(host,el("h2","Дать поручение"),el("p","Сайт не запускает агентов. Скопируйте запрос и отправьте его вручную в чат Multibrain. Не вводите пароли, ключи или другие секреты."));
+      if(!active){add(host,el("p","Активной задачи по этому снимку нет. Поручение о переходе к следующей задаче отправьте в чат Dot вручную. Очередь на сайте не меняется.","empty"));if(!ownerCommand)return;}
+      const label=el("label",active?"Текст поручения для З"+active.number:"Сохранённый текст предыдущей задачи");label.htmlFor="owner-command";
+      const field=el("textarea");field.id="owner-command";field.rows=5;field.maxLength=1800;field.value=ownerCommand;field.placeholder="Например: проверь результат, исправь ошибки и пришли отчёт";
+
+      const copy=el("button","Скопировать поручение");copy.type="button";copy.id="owner-copy";
+      const status=el("p","Не отправлено.","empty");status.id="owner-command-status";status.setAttribute("role","status");
+      const output=el("textarea");output.id="owner-copy-output";output.readOnly=true;output.rows=4;output.hidden=true;output.setAttribute("aria-label","Текст для ручной отправки в чат");
+      const reconfirm=el("button","Подтвердить текст для текущей задачи");reconfirm.id="owner-reconfirm";reconfirm.type="button";
+      const clearButton=el("button","Очистить текст");clearButton.id="owner-clear";clearButton.type="button";
+      function update(){
+        const stale=!!field.value&&!bindingCurrent(ownerBinding),activeNow=!!ownerActive();
+        copy.disabled=!activeNow||!field.value||stale;reconfirm.disabled=!stale||!activeNow;clearButton.disabled=!field.value;
+        status.textContent=stale?"Текст сохранён, но устарел по задаче или ревизии. Подтвердите явно или очистите.":"Не отправлено.";
+        output.hidden=true;
+      }
+      field.addEventListener("input",()=>{ownerCommand=field.value;if(!ownerCommand)ownerBinding=null;else if(!ownerBinding)ownerBinding=composeBinding();update();});
+      reconfirm.addEventListener("click",()=>{try{const next=composeBinding();checkComposition(field.value,next);ownerBinding=next;update();ownerStatus("Текст подтверждён локально для текущей задачи. Не отправлен.");}catch(e){ownerStatus(e.message);}});
+      clearButton.addEventListener("click",()=>{ownerCommand="";ownerBinding=null;field.value="";update();if(!ownerActive())renderOwner();});
+      if(ownerCommand&&!ownerBinding)ownerBinding=composeBinding();update();
+      copy.addEventListener("click",async()=>{
+        try{
+          const checked=checkComposition(field.value,ownerBinding);
+          const command="З"+checked.task+"\n"+checked.command;
+          output.value=command;output.hidden=false;
+          // Clipboard only after explicit button press; fallback exposes text for manual copy.
+          if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(command);ownerStatus("Скопировано. Вставьте в чат Multibrain. Не отправлено.");return;}catch{}}
+          output.focus();output.select();ownerStatus("Текст выделен. Скопируйте вручную и вставьте в чат. Не отправлено.");
+        }catch(e){ownerStatus(e.message);}
+      });
+      add(host,label,field,copy,reconfirm,clearButton,status,output);
+      return;
+    }
+    const headings={active:"Что сейчас делается",completed:"Готовые отчёты",problems:"Проблемы и ограничения",reports:"Отчёты и доказательства"};
+    add(host,el("h2",headings[ownerMode]||headings.active));
+    if(ownerMode==="active"){
+      if(active)add(host,ownerCard(active));else if(next)add(host,ownerCard(next),el("p","Следующая задача в очереди; запуск не подтверждён."));else add(host,el("p","Активных задач по снимку нет."));
+      add(host,el("p","Статус по журналу, не проверка живого процесса."));
+    }else if(ownerMode==="problems"){
+      add(host,el("p","Связь с другими Dot, реальные аккаунты и режимы моделей не подтверждены. Ни одна кнопка не отправляет запрос автоматически."));
+      const rows=current.journal.tasks.filter(t=>t.implementation==="blocked"||["not_accepted","partial","fixture_only","not_verified"].includes(t.acceptance));
+      for(const row of rows)add(host,ownerCard(row));if(!rows.length)add(host,el("p","В журнале нет отмеченных проблем. Это не гарантия отсутствия ошибок."));
+    }else{
+      const rows=filterTasks(current.journal.tasks,"reported","").slice().reverse();
+      add(host,el("p",String(rows.length)+" отчётов отражено в журнале. Отчёт не означает полную приёмку или живую работу."));
+      for(const row of rows)add(host,ownerCard(row,ownerMode==="reports"));
+      if(!rows.length)add(host,el("p","Отчётов пока нет."));
+    }
+  }
+  function ownerEvents(){
+    const modes={"owner-active":"active","owner-give-task":"compose","owner-completed":"completed","owner-problems":"problems","owner-reports":"reports"};
+    for(const [id,mode] of Object.entries(modes))$(id)?.addEventListener("click",e=>{e.preventDefault();ownerMode=mode;renderOwner();});
+    $("owner-technical")?.addEventListener("click",e=>{e.preventDefault();showTechnical(true,true);});
+    $("owner-back")?.addEventListener("click",e=>{e.preventDefault();showTechnical(false,true);renderOwner();});
+    $("owner-refresh")?.addEventListener("click",e=>{e.preventDefault();$("refresh-btn")?.click();});
+    if($("owner-view"))showTechnical(false);
+  }
   function render(){txt("tasks-title","Задачи З1–З"+current.journal.tasks.length);txt("source-label",sourceLabel);txt("source-revision",current.source.revision);txt("source-time",current.source.observed_at+" · время источника (не heartbeat)");txt("offline-badge",navigator.onLine?"Снимок, не live":"Офлайн · снимок");
     const summary=$("summary-grid");clear(summary);const c=counts(current.journal.tasks);for(const [v,label,note] of [[c.reported+"/"+c.total,"Отчёты","Не равно полной приёмке"],[c.active,"В работе","По журналу"],[c.queued,"В очереди","По журналу"],["17","Слоты по плану","Фактические запуски не подтверждены"]]){const card=el("div",undefined,"card");card.append(el("span",String(v),"metric-value"),el("span",label,"metric-label"),el("small",note,"metric-note"));add(summary,card);}
     const rr=$("roster-list");clear(rr);for(const row of roster())add(rr,el("div",row.id+" · "+row.state,"row"));
@@ -108,14 +215,15 @@
     const limits=$("limits-list");clear(limits);for(const v of ["Лимиты аккаунтов: неизвестны","Фактическая телеметрия токенов: неизвестна","Режим модели и доступ: не аттестованы","Платные или массовые отправки: отключены"])add(limits,el("li",v));
     const alerts=$("alert-list");clear(alerts);for(const v of ["D2/D3: независимая связь не подтверждена","Четыре публичных ограничения: реальный доступ, доставка, режим модели, фактические токены не подтверждены","Черновики не запускают задачи"])add(alerts,el("li",v));
     const select=$("draft-task");if(select){clear(select);const active=current.journal.tasks.find(t=>t.number===current.journal.next_unreported&&t.implementation==="in_progress");if(active){const o=el("option","З"+active.number+" "+active.title);o.value=String(active.number);select.append(o);select.value=String(active.number);}else{const o=el("option","Нет активной задачи");o.value="";select.append(o);}select.disabled=!active;const save=$("draft-save");if(save)save.disabled=!active;}
-    if(!current.journal.tasks.some(t=>t.number===selected))selected=current.journal.next_unreported||1;renderTasks();renderDrafts();}
+    if(!current.journal.tasks.some(t=>t.number===selected))selected=current.journal.next_unreported||1;renderTasks();renderDrafts();updateTechnicalCompose();renderOwner();}
+  $("draft-command")?.addEventListener("input",updateTechnicalCompose);
   $("task-search")?.addEventListener("input",renderTasks);$("task-filter")?.addEventListener("change",renderTasks);
-  $("draft-form")?.addEventListener("submit",e=>{e.preventDefault();try{if(drafts.length>=MAX_DRAFTS)err("Лимит 50 черновиков");const task=Number($("draft-task").value);if(!current.journal.tasks.some(t=>t.number===task))err("Задача отсутствует");const id=crypto.randomUUID?.()||("draft-"+Date.now()+"-"+Math.random().toString(36).slice(2,10));const d=activeDraft({id,task,command:$("draft-command").value,priority:$("draft-priority").value,created_at:new Date().toISOString()},current.journal,current.source.revision);drafts.unshift(d);draftRevisions.set(d.id,current.source.revision);const saved=persist();$("draft-command").value="";renderDrafts();notify(saved?"Локальный черновик сохранён. Не отправлен.":"Черновик только в памяти; хранилище недоступно.");}catch(e){notify(e.message);}});
+  $("draft-form")?.addEventListener("submit",e=>{e.preventDefault();try{if(drafts.length>=MAX_DRAFTS)err("Лимит 50 черновиков");captureTechnical();const checked=checkComposition($("draft-command").value,technicalBinding,$("draft-priority").value);const task=checked.task;const id=crypto.randomUUID?.()||("draft-"+Date.now()+"-"+Math.random().toString(36).slice(2,10));const d=activeDraft({id,task,command:$("draft-command").value,priority:$("draft-priority").value,created_at:new Date().toISOString()},current.journal,current.source.revision);drafts.unshift(d);draftRevisions.set(d.id,current.source.revision);const saved=persist();$("draft-command").value="";technicalBinding=null;renderDrafts();updateTechnicalCompose();notify(saved?"Локальный черновик сохранён. Не отправлен.":"Черновик только в памяти; хранилище недоступно.");}catch(e){notify(e.message);}});
   $("export-btn")?.addEventListener("click",()=>{const eligible=drafts.filter(isCurrentDraft);if(!eligible.length){notify("Нет актуальных черновиков для экспорта. Проверьте устаревшие локально.");return;}const blob=new Blob([JSON.stringify({schema:DRAFTS,drafts:eligible},null,2)],{type:"application/json"}),u=URL.createObjectURL(blob),a=el("a");a.href=u;a.download="hq-local-drafts.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notify("Экспортированы только актуальные локальные черновики. Устаревшие исключены.");});
-  $("import-file")?.addEventListener("change",async e=>{try{const file=e.target.files?.[0];if(!file)return;if(file.size>MAX_IMPORT)err("Файл слишком большой");const imported=parseImport(await file.text());if(imported.kind==="snapshot"){current=imported.value;sourceLabel="Локальный импорт · происхождение не проверено";selected=current.journal.next_unreported||1;render();notify("Импортирован локальный снимок. Не live.");}else{for(const d of imported.value)activeDraft(d,current.journal);const all=new Map(drafts.map(d=>[d.id,d]));for(const d of imported.value){if(all.has(d.id)&&JSON.stringify(all.get(d.id))!==JSON.stringify(d))err("Конфликт ID черновика");all.set(d.id,d);}if(all.size>MAX_DRAFTS)err("Лимит 50 черновиков");drafts=[...all.values()];const saved=persist();renderDrafts();notify(saved?"Черновики импортированы локально.":"Импорт только в память.");}}catch(e){notify(e.message);}finally{e.target.value="";}});
+  $("import-file")?.addEventListener("change",async e=>{try{const file=e.target.files?.[0];if(!file)return;if(file.size>MAX_IMPORT)err("Файл слишком большой");const imported=parseImport(await file.text());if(imported.kind==="snapshot"){captureTechnical();current=imported.value;sourceLabel="Локальный импорт · происхождение не проверено";selected=current.journal.next_unreported||1;render();notify("Импортирован локальный снимок. Не live.");}else{for(const d of imported.value)activeDraft(d,current.journal);const all=new Map(drafts.map(d=>[d.id,d]));for(const d of imported.value){if(all.has(d.id)&&JSON.stringify(all.get(d.id))!==JSON.stringify(d))err("Конфликт ID черновика");all.set(d.id,d);}if(all.size>MAX_DRAFTS)err("Лимит 50 черновиков");drafts=[...all.values()];const saved=persist();renderDrafts();notify(saved?"Черновики импортированы локально.":"Импорт только в память.");}}catch(e){notify(e.message);}finally{e.target.value="";}});
   async function fetchJson(url,signal){const r=await fetch(url,{signal,credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{Accept:"application/json"}});if(!r.ok)err("Публичный источник недоступен");const reader=r.body?.getReader();if(!reader)err("Поток недоступен");let bytes=0,parts=[];for(;;){const {value,done}=await reader.read();if(done)break;bytes+=value.length;if(bytes>MAX_IMPORT){await reader.cancel();err("Ответ источника слишком большой");}parts.push(value);}const all=new Uint8Array(bytes);let pos=0;for(const p of parts){all.set(p,pos);pos+=p.length;}return strictJSON(new TextDecoder("utf-8",{fatal:true}).decode(all));}
-  $("refresh-btn")?.addEventListener("click",async()=>{const b=$("refresh-btn");b.disabled=true;const c=new AbortController(),timeout=setTimeout(()=>c.abort(),8000);try{const commit=await fetchJson("https://api.github.com/repos/"+OWNER+"/commits/"+BRANCH,c.signal);if(typeof commit?.sha!=="string"||!/^[a-f0-9]{40}$/.test(commit.sha))err("Ревизия не проверена");const observed=stamp(commit.commit?.committer?.date);const raw=await fetchJson("https://raw.githubusercontent.com/"+OWNER+"/"+commit.sha+"/coordination/task-journal.json",c.signal);const next=snapshot({schema:SNAP,source:{revision:commit.sha,observed_at:observed,kind:"public_repository"},journal:raw});if(Date.parse(next.source.observed_at)<Math.max(Date.parse(root.HQ_DATA.source.observed_at),sourceLabel.startsWith("Публичный снимок GitHub")?Date.parse(current.source.observed_at):0))err("Устаревшая ревизия");current=next;sourceLabel="Публичный снимок GitHub · не live";selected=current.journal.next_unreported||1;render();notify("Получен публичный снимок по точной ревизии.");}catch(e){notify("Обновление не удалось. Сохранён предыдущий снимок (не live).");}finally{clearTimeout(timeout);b.disabled=false;}});
+  $("refresh-btn")?.addEventListener("click",async()=>{const b=$("refresh-btn");b.disabled=true;const c=new AbortController(),timeout=setTimeout(()=>c.abort(),8000);try{const commit=await fetchJson("https://api.github.com/repos/"+OWNER+"/commits/"+BRANCH,c.signal);if(typeof commit?.sha!=="string"||!/^[a-f0-9]{40}$/.test(commit.sha))err("Ревизия не проверена");const observed=stamp(commit.commit?.committer?.date);const raw=await fetchJson("https://raw.githubusercontent.com/"+OWNER+"/"+commit.sha+"/coordination/task-journal.json",c.signal);const next=snapshot({schema:SNAP,source:{revision:commit.sha,observed_at:observed,kind:"public_repository"},journal:raw});if(Date.parse(next.source.observed_at)<Math.max(Date.parse(root.HQ_DATA.source.observed_at),sourceLabel.startsWith("Публичный снимок GitHub")?Date.parse(current.source.observed_at):0))err("Устаревшая ревизия");captureTechnical();current=next;sourceLabel="Публичный снимок GitHub · не live";selected=current.journal.next_unreported||1;render();notify("Получен публичный снимок по точной ревизии.");}catch(e){notify("Обновление не удалось. Сохранён предыдущий снимок (не live).");}finally{clearTimeout(timeout);b.disabled=false;}});
   root.addEventListener("online",()=>txt("offline-badge","Снимок, не live"));root.addEventListener("offline",()=>txt("offline-badge","Офлайн · снимок"));
-  render();
+  ownerEvents();render();
   if("serviceWorker" in navigator&&root.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>notify("Офлайн-установка недоступна; локальный просмотр работает."));
 })(typeof globalThis==="object"?globalThis:this);
