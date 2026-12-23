@@ -80,3 +80,13 @@ class AccountModelChat(unittest.TestCase):
         with self.assertRaises(ChatError):
             self.api.chat('fixture-only','high',HISTORY,approve_usage=True,require_hard_output_budget=True)
         self.assertEqual(self.calls,[])
+    def test_premature_terminal_and_conflicting_lifecycle_rejected(self):
+        for events in [b'data: [DONE]\n\n'+GOOD,
+                       stream(CREATED)+b'data: [DONE]\n\n'+stream(delta(),END),
+                       stream(CREATED,{'type':'response.in_progress','response':{'id':'other'},'sequence_number':1},delta(seq=2),END),
+                       stream(CREATED,delta(),{'type':'response.output_text.done','item_id':'msg_local','output_index':0,'content_index':0,'sequence_number':2,'text':'wrong'},END)]:
+            self.events=events
+            with self.subTest(events=events),self.assertRaises(ChatError):self.ask()
+    def test_consistent_text_done_passes(self):
+        self.events=stream(CREATED,delta(),{'type':'response.output_text.done','item_id':'msg_local','output_index':0,'content_index':0,'sequence_number':2,'text':'hello'},END)
+        self.assertIs(self.ask()['sse_coherent'],True)
