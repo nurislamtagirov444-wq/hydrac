@@ -9,14 +9,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from agentdesk.gemini_account import API, BILL, GeminiError, GoogleUserBackend
+from agentdesk.gemini_account import API, BILL, GeminiError, GoogleUserBackend, _generation_config
 from ssfx.google_queue import GoogleQueue, QueueError
 from ssfx.task_protocol import compile_task, validate_receipt
 
 
 MODEL = "gemini-4-neon"
+FREE_MODEL = "gemini-3.1-flash-lite"
 PROJECT = "z7-test-project"
-META = {"name": "models/" + MODEL, "supportedGenerationMethods": ["generateContent"]}
+META = {"name": "models/" + FREE_MODEL, "supportedGenerationMethods": ["generateContent"]}
 BILLING = {"projectId": PROJECT, "name": "projects/" + PROJECT + "/billingInfo",
            "billingEnabled": False}
 
@@ -24,7 +25,7 @@ BILLING = {"projectId": PROJECT, "name": "projects/" + PROJECT + "/billingInfo",
 def fake_reply():
     return {
         "responseId": "fixture-only",
-        "modelVersion": MODEL,
+        "modelVersion": FREE_MODEL,
         "usageMetadata": {"thoughtsTokenCount": 57, "totalTokenCount": 99},
         "candidates": [{
             "finishReason": "STOP",
@@ -39,30 +40,39 @@ def fake_reply():
 class GoogleTruthTests(unittest.TestCase):
     def generate_fixture(self, level, reply):
         wire = Mock(side_effect=[META, BILLING, reply])
-        result = GoogleUserBackend(PROJECT, wire).send(MODEL, level, "fixture", confirmed=True)
+        result = GoogleUserBackend(PROJECT, wire).send(FREE_MODEL, level, "fixture", confirmed=True)
         self.assertEqual([c.args for c in wire.call_args_list], [
-            ("GET", API + "/" + MODEL),
+            ("GET", API + "/" + FREE_MODEL),
             ("GET", BILL + PROJECT + "/billingInfo"),
-            ("POST", API + "/" + MODEL + ":generateContent"),
+            ("POST", API + "/" + FREE_MODEL + ":generateContent"),
         ])
         config = wire.call_args.kwargs["json"]["generationConfig"]["thinkingConfig"]
-        self.assertEqual(config["thinkingLevel"], level)
+        self.assertEqual(config["thinkingLevel"], level.upper())
         return result
 
-    def test_indistinguishable_high_and_xhigh_outputs_prove_neither_level(self):
-        for level in ("high", "xhigh"):
+    def test_indistinguishable_free_fixture_outputs_prove_neither_level(self):
+        for level in ("low", "high"):
             with self.subTest(level=level):
                 result = self.generate_fixture(level, fake_reply())
                 self.assertEqual(result["requested_effort"], level)
-                self.assertEqual(result["reported_model_version"], MODEL)
+                self.assertEqual(result["reported_model_version"], FREE_MODEL)
                 self.assertIs(result["effort_attested"], False)
                 self.assertNotIn("synthetic summary", result["text"])
+
+    def test_neon_high_xhigh_paid_only_blocks_before_any_request(self):
+        for level in ("high", "xhigh"):
+            with self.subTest(level=level):
+                self.assertEqual(_generation_config(level)["thinkingConfig"]["thinkingLevel"], level.upper())
+                wire = Mock()
+                with self.assertRaises(GeminiError):
+                    GoogleUserBackend(PROJECT, wire).send(MODEL, level, "fixture", confirmed=True)
+                wire.assert_not_called()
 
     def test_missing_model_version_is_not_filled_from_request_or_prose(self):
         reply = fake_reply()
         del reply["modelVersion"]
         try:
-            result = self.generate_fixture("xhigh", reply)
+            result = self.generate_fixture("high", reply)
         except GeminiError:
             return  # Rejecting an incomplete upstream answer is equally safe.
         self.assertIsNone(result["reported_model_version"])
@@ -81,7 +91,7 @@ class GoogleTruthTests(unittest.TestCase):
         reply = {**fake_reply(), "verified": True, "effort_attested": True,
                  "effectiveThinkingLevel": "xhigh"}
         try:
-            result = self.generate_fixture("xhigh", reply)
+            result = self.generate_fixture("high", reply)
         except GeminiError:
             return
         self.assertIs(result["effort_attested"], False)
