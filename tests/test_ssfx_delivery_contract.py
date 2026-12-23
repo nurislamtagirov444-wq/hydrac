@@ -55,23 +55,34 @@ class DeliveryContractTests(unittest.TestCase):
         self.assertIsNone(i.chat_id)
     def test_receipt_requires_same_intent_operation_trusted_source_and_route(self):
         i=self.make()
-        valid=validate_receipt(i,receipt(i),trusted_source=i.host_id,observed_binding=i.binding)
+        valid=validate_receipt(i,receipt(i),trusted_source=i.host_id,observed_binding=i.binding,observed_context=i.context_binding)
         self.assertEqual(valid["status"],"observed")
         self.assertFalse(valid["verified_live"]);self.assertFalse(valid["identity_attested"]);self.assertFalse(valid["retry_allowed"])
         for ch in [{"intent_sha256":"6"*64},{"operation_id":"other"},{"source":"other"},{"outcome":"done"},{"evidence_sha256":"bad"},{"runtime_model":"claimed"}]:
             with self.subTest(fields=list(ch)),self.assertRaises(DeliveryError):
-                validate_receipt(i,receipt(i,**ch),trusted_source=i.host_id,observed_binding=i.binding)
+                validate_receipt(i,receipt(i,**ch),trusted_source=i.host_id,observed_binding=i.binding,observed_context=i.context_binding)
         for k in i.binding:
             b=i.binding;b[k]="different"
             with self.subTest(binding=k),self.assertRaises(DeliveryError):
-                validate_receipt(i,receipt(i),trusted_source=i.host_id,observed_binding=b)
-        with self.assertRaises(DeliveryError):validate_receipt(i,receipt(i),trusted_source="another-host",observed_binding=i.binding)
-        with self.assertRaises(DeliveryError):validate_receipt(i,receipt(i),trusted_source=i.host_id,observed_binding=None)
+                validate_receipt(i,receipt(i),trusted_source=i.host_id,observed_binding=b,observed_context=i.context_binding)
+        with self.assertRaises(DeliveryError):validate_receipt(i,receipt(i),trusted_source="another-host",observed_binding=i.binding,observed_context=i.context_binding)
+        with self.assertRaises(DeliveryError):validate_receipt(i,receipt(i),trusted_source=i.host_id,observed_binding=None,observed_context=None)
+    def test_receipt_requires_exact_independently_observed_context(self):
+        i=self.make()
+        for k in i.context_binding:
+            b=i.context_binding;b[k]="different"
+            for outcome in ("delivered","observed","definitive_non_execution","unknown"):
+                with self.subTest(field=k,outcome=outcome),self.assertRaises(DeliveryError):
+                    validate_receipt(i,receipt(i,outcome=outcome),trusted_source=i.host_id,observed_binding=i.binding,observed_context=b)
+        with self.assertRaises(DeliveryError):
+            validate_receipt(i,receipt(i),trusted_source=i.host_id,observed_binding=i.binding,observed_context=None)
+        with self.assertRaises(DeliveryError):
+            validate_receipt(i,receipt(i),trusted_source=i.host_id,observed_binding=None,observed_context=i.context_binding)
     def test_unknown_does_not_authorize_retry(self):
         i=self.make()
-        r=validate_receipt(i,receipt(i,outcome="unknown"),trusted_source=i.host_id,observed_binding=None)
+        r=validate_receipt(i,receipt(i,outcome="unknown"),trusted_source=i.host_id,observed_binding=None,observed_context=None)
         self.assertEqual(r["status"],"unknown");self.assertFalse(r["retry_allowed"])
-        r=validate_receipt(i,receipt(i,outcome="definitive_non_execution"),trusted_source=i.host_id,observed_binding=i.binding)
+        r=validate_receipt(i,receipt(i,outcome="definitive_non_execution"),trusted_source=i.host_id,observed_binding=i.binding,observed_context=i.context_binding)
         self.assertFalse(r["retry_allowed"])
     def test_compiled_task_and_payload_binding(self):
         c=compile_task({"v":1,"id":"Z1-probe","role":"worker","goal":"fixture", "input_refs":[],"constraints":["No live requests"],
