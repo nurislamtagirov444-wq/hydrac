@@ -1,0 +1,71 @@
+name: SSFX batch Linux and rendered browser
+on:
+  push:
+    branches: [ss-fx-z4]
+    paths:
+      - 'ssfx/batch*'
+      - 'tests/test_ssfx_batch*'
+      - 'build_z4.py'
+      - '.github/workflows/ssfx-batch.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ssfx-batch-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify-batch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      PYTHONUNBUFFERED: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run Linux unit tests
+        run: |
+          python3.12 --version
+          test -n "$(find tests -maxdepth 1 -name 'test_ssfx_batch*.py' -print -quit)"
+          python3.12 -m unittest discover -s tests -p 'test_ssfx_batch*.py' -v
+      - name: Build and verify runnable Linux zipapp
+        run: |
+          python3.12 build_z4.py
+          test -s dist/ssfx-batch.pyz
+          python3.12 dist/ssfx-batch.pyz --help
+      - name: Exercise actual Linux CLI (300 offline jobs, separate database)
+        run: |
+          d=$(mktemp -d "$RUNNER_TEMP/ssfx-cli.XXXXXX")
+          python3.12 -m ssfx.batch_cli run --db "$d/queue.sqlite" --group fixture-3 --jobs 300 --concurrency 4 --request-id ci-cli --prompt 'Check independent fixture batch via CLI' >"$RUNNER_TEMP/ssfx-cli.json"
+          python3.12 -m ssfx.batch_smoke --check-cli "$RUNNER_TEMP/ssfx-cli.json"
+      - name: Install pinned browser client and matching Chromium
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/ssfx-venv"
+          "$RUNNER_TEMP/ssfx-venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r ssfx/batch_browser_requirements.txt
+          "$RUNNER_TEMP/ssfx-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/ssfx-venv/bin/python" -m playwright install --with-deps --only-shell chromium
+      - name: Submit through the real loopback dashboard and verify persisted results
+        run: |
+          "$RUNNER_TEMP/ssfx-venv/bin/python" -m ssfx.batch_smoke --out "$GITHUB_WORKSPACE/ssfx-evidence" --app dist/ssfx-batch.pyz
+      - name: Upload browser-tested standalone zipapp
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: dist/ssfx-batch.pyz
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
+      - name: Upload initial dashboard screenshot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ssfx-evidence/ssfx-batch-dashboard.png
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
+      - name: Upload 300-job result screenshot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ssfx-evidence/ssfx-batch-300.png
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
