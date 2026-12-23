@@ -260,7 +260,9 @@ class Watchdog:
             db.execute("""UPDATE wd_attempt SET clock_high_water=?,last_checked_at=?,last_sequence=?
                 WHERE task_id=? AND participant=? AND operation_id=?""",
                        (observed_at, observed_at, sequence, *selector))
-            if evidence_kind != "transport_receipt" and occurred_at is not None:
+            # Only state-changing evidence advances the authoritative occurrence
+            # watermark. Supplemental reports cannot invalidate exact readback.
+            if state is not None and occurred_at is not None:
                 db.execute("""UPDATE wd_attempt SET max_occurrence_at=?
                     WHERE task_id=? AND participant=? AND operation_id=?""", (occurred_at, *selector))
             if state is None and current != row["state"]:
@@ -310,10 +312,22 @@ class Watchdog:
                 "retry_allowed": False}
 
     def project(self, key, *, journal, now):
-        """Read a consistent redacted projection; no writes or fabricated heartbeat."""
+        """Project redacted state; durably guard a deadline hold, never fake heartbeat.
+
+        Ordinary pre-deadline reads remain non-authoritative snapshots. Once a
+        deadline is observed as missed, persist the trusted clock high-water
+        without altering the recorded evidence/state or claiming an alert.
+        """
         active = _active_owner(journal)
-        with self._tx() as db:
-            return self._project(db, key, self._lookup(db, key), active, now)
+        with self._tx(write=True) as db:
+            row = self._lookup(db, key)
+            result = self._project(db, key, row, active, now)
+            if (result["state"] == "unknown" and result["reason"] == "deadline_missed"
+                    and now > row["clock_high_water"]):
+                db.execute("""UPDATE wd_attempt SET clock_high_water=?
+                    WHERE task_id=? AND participant=? AND operation_id=?""",
+                           (now, *key.tuple()))
+            return result
 
     def claim_alert(self, key, *, journal, now):
         """Claim a local alert once, before external notification. No send or replay."""
