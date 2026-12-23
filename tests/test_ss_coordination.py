@@ -150,13 +150,47 @@ class HubTests(unittest.TestCase):
         for updates in ({"protocol":"ssfx/2"},{"future":1},{"event_id":" "},{"base_sha":"short"},{"evidence":"not a list"}):
             with self.assertRaises(InvalidEvent): self.h.apply("trusted:root",dict(e,**updates))
 
+    def test_reject_binds_exact_current_submission_and_candidate(self):
+        self.submit()
+        a = self.h.tasks["#12"]["submission_id"]
+        with self.assertRaises(InvalidEvent):
+            self.apply("trusted:q","reject","blocked","android",evidence=[RUN,COMMIT])
+        self.apply("trusted:q","reject","blocked","android",evidence=[RUN,COMMIT],
+                   submission_id=a)
+        self.apply("trusted:w","start","running")
+        other_head = "c"*40
+        other_commit = "https://github.com/" + REPO + "/commit/" + other_head
+        self.apply("trusted:a","submit","review",paths=["android/src/Main.java"],
+                   evidence=[PR,other_commit])
+        b = self.h.tasks["#12"]["submission_id"]
+        self.assertNotEqual(a,b)
+        for sid, refs in ((a,[RUN,COMMIT]), (b,[RUN,COMMIT])):
+            with self.assertRaises(InvalidEvent):
+                self.apply("trusted:q","reject","blocked","android",evidence=refs,
+                           submission_id=sid)
+        self.assertEqual(self.h.tasks["#12"]["status"],"review")
+        self.assertEqual(self.h.tasks["#12"]["candidate_sha"],other_head)
+        self.apply("trusted:q","reject","blocked","android",evidence=[RUN,other_commit],
+                   submission_id=b)
+        # Re-submitting the same Git commit still has a distinct review identity.
+        self.apply("trusted:w","start","running")
+        self.apply("trusted:a","submit","review",paths=["android/src/Main.java"],
+                   evidence=[PR,other_commit])
+        with self.assertRaises(InvalidEvent):
+            self.apply("trusted:q","reject","blocked","android",evidence=[RUN,other_commit],
+                       submission_id=b)
+        self.assertEqual(self.h.tasks["#12"]["status"],"review")
+        self.apply("trusted:q","reject","blocked","android",evidence=[RUN,other_commit],
+                   submission_id=self.h.tasks["#12"]["submission_id"])
+
     def test_block_resume_reject(self):
         self.assign()
         self.apply("trusted:a","block","blocked")
         self.apply("trusted:w","start","running")
         self.apply("trusted:a","submit","review",paths=["android/src"],evidence=[PR,COMMIT])
         with self.assertRaises(InvalidEvent): self.apply("trusted:a","verify","verified","android",evidence=[RUN])
-        self.apply("trusted:q","reject","blocked","android",evidence=[RUN])
+        self.apply("trusted:q","reject","blocked","android",evidence=[RUN,COMMIT],
+                   submission_id=self.h.tasks["#12"]["submission_id"])
         self.apply("trusted:w","start","running")
         self.assertEqual(self.h.summary()["ci_verified_tasks"],0)
 
