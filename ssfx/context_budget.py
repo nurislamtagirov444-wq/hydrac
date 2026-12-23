@@ -1,10 +1,14 @@
 """Deterministic, local reader-context packing. No model, network, or authorization.
 
 The caller supplies independently verified authority, recipient scopes, exact
-current revision map, and required IDs. This module does not interpret prose as
-authority, resolve sources, grant access, or modify a compiled task/spec revision.
-Render the resulting reader context as data; keep system instructions and the
-owner task envelope outside this packer. Scope labels are not credentials.
+current revision map, and the COMPLETE set of required IDs from the authoritative
+current task envelope. The caller must independently approve the query, record
+content and provenance references for the intended recipient. This module does
+not interpret prose as authority, resolve sources, grant access, or modify a
+compiled task/spec revision. Keep system instructions and the owner task envelope
+outside this reader-data packer. The serialized recipient is a binding label,
+not downstream security enforcement or a credential. Original scope membership
+remains host-only; independently re-authorize all data before any forwarding.
 
 The metric is UTF-8 bytes of the full serialized synthetic reader prompt, NOT
 model tokens, billed tokens, cache savings, answer quality or IQ. Baseline uses
@@ -110,8 +114,8 @@ def _render_group(members):
             "origins": [{"id": m.record_id, "provenance": m.provenance} for m in members]}
 
 
-def _dump(query, rows):
-    return json.dumps({"query": query, "records": rows}, ensure_ascii=False,
+def _dump(recipient, query, rows):
+    return json.dumps({"recipient": recipient, "query": query, "records": rows}, ensure_ascii=False,
                       sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -142,11 +146,13 @@ def pack_context(records, *, recipient, query, current_revisions, required_ids, 
     """Pack bounded whole records, or fail closed with no partial required output.
 
     Scope is exact (no wildcard), and the caller's current revision map is
-    authoritative for selection. All authorized-current goal, constraint,
-    acceptance, blocker and uncertainty records are pinned, as are explicitly
-    required IDs and their exact dependencies. Optional evidence with no query
-    overlap is omitted unless a selected record needs it. Return only origins
-    and omitted IDs visible to this recipient at the current revision.
+    authoritative for selection. Supply every required ID from the authoritative
+    current task envelope, including required records not present in the input.
+    All authorized-current goal, constraint, acceptance, blocker and uncertainty
+    records are also pinned, as are exact required dependencies. Optional evidence
+    with no query overlap is omitted unless a selected record needs it. Return
+    only origins and omitted IDs visible to the explicitly bound recipient at
+    the current revision; never include other scope membership labels.
     """
     _ident(recipient); _size(query, MAX_QUERY_BYTES)
     _need(type(max_bytes) is int and 0 < max_bytes <= MAX_BUDGET, "invalid_budget")
@@ -179,7 +185,7 @@ def pack_context(records, *, recipient, query, current_revisions, required_ids, 
     _need(required <= available, "required_unavailable")
     baseline_records = sorted((r for r in current if r.record_id in available),
                               key=lambda r: (KINDS.index(r.kind), r.record_id, r.revision))
-    baseline_bytes = _size(_dump(query, [_render_group([r]) for r in baseline_records]))
+    baseline_bytes = _size(_dump(recipient, query, [_render_group([r]) for r in baseline_records]))
 
     groups_by_signature = {}
     for rid in sorted(available):
@@ -200,7 +206,7 @@ def pack_context(records, *, recipient, query, current_revisions, required_ids, 
         return (1, -score[gid], gid, r.revision)
 
     def render(selection):
-        return _dump(query, [_render_group(groups[gid]) for gid in sorted(selection, key=order)])
+        return _dump(recipient, query, [_render_group(groups[gid]) for gid in sorted(selection, key=order)])
 
     selected = set(mandatory)
     prompt = render(selected)
