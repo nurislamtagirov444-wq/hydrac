@@ -10,14 +10,14 @@ def fixture():
            target_id="repo-a",paths=["ssfx/router.py"],model=None,effort=None,budget_units=3,
            paid_authorized=False,approved_route_ids=["connector-a","reuse-a"],prior_outcome="none",
            require_attestation=False)
-    c=dict(route_id="connector-a",kind="connector",capability=r["capability"],actions=["read"],
+    c=dict(route_id="connector-a",kind="connector",worker=r["worker"],capability=r["capability"],actions=["read"],
            sensitivity="private",account_alias=r["account_alias"],target_id=r["target_id"],
            paths=["ssfx"],model=None,effort=None,cost_units=0,paid=False,status="verified",
            evidence_grade="independent",evidence_ref="check-1",observed_at=900,expires_at=1100,
            model_attested=False,base_sha=r["base_sha"])
     a=dict(status="planned",reason="planned",worker=r["worker"],reviewer="D1-02",
            task_id=r["task_id"],base_sha=r["base_sha"],paths=["ssfx"],dispatch=False,
-           authority_granted=False)
+           authority_granted=False,required_capabilities=[r["capability"]],budget=r["budget_units"])
     return r,c,a
 
 class RouterTests(unittest.TestCase):
@@ -62,6 +62,13 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(self.plan(r,[{**c,"effort":"low"}],a)["status"],"blocked")
         r,c,a=fixture();r["action"]="write";c.update(kind="reuse",actions=["write"])
         self.assertEqual(self.plan(r,[c],a)["status"],"blocked")
+
+    def test_plan_worker_capability_and_budget_cannot_expand(self):
+        r,c,a=fixture()
+        self.assertEqual(self.plan(r,[{**c,"worker":"D2-01"}],a)["reason"],"no_verified_route")
+        self.assertEqual(self.plan({**r,"capability":"write_repo"},[{**c,"capability":"write_repo"}],a)["reason"],"assignment_mismatch")
+        self.assertEqual(self.plan({**r,"budget_units":4},[c],a)["reason"],"assignment_mismatch")
+        self.assertEqual(self.plan(r,[c],{**a,"required_capabilities":[]})["reason"],"assignment_mismatch")
 
     def test_malformed_and_duplicate_reject(self):
         r,c,a=fixture()
