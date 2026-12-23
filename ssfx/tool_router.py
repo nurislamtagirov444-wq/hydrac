@@ -77,6 +77,8 @@ def route_tool(request, candidates, *, trusted_now, assignment):
           and (not r["require_attestation"] or r["model"] is not None)
           and _list(r["approved_route_ids"],_id,minimum=0)
           and _enum(r["prior_outcome"],{"none","settled","unknown"}), "invalid_request")
+    prefix = "Z" + str(r["owner_task"])
+    _need(r["task_id"] == prefix or (r["task_id"].startswith(prefix+"-") and len(r["task_id"])>len(prefix)+1), "invalid_request")
     _need(_int(trusted_now,0,MAX_TIME), "invalid_clock")
     _need(type(candidates) is list and len(candidates)<=128, "invalid_candidates")
     ids=set()
