@@ -28,3 +28,12 @@ jobs:
           python3 build.py
           python3 release/agentdesk.pyz capabilities
           sha256sum release/agentdesk.pyz release/agentdesk-source.zip
+      - name: Save verified offline distributions
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agentdesk-linux
+          path: |
+            release/agentdesk.pyz
+            release/agentdesk-source.zip
+          retention-days: 7
+          if-no-files-found: error
