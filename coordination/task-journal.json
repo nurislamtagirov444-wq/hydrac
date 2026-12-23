@@ -64,13 +64,14 @@
     {
       "number": 6,
       "title": "Audit, consistency, and consolidation",
-      "reported": false,
-      "implementation": "in_progress",
-      "acceptance": "pending",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "report_delivered",
       "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/issues/7"
+        "https://github.com/nurislamtagirov444-wq/hydrac/issues/7",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51349030071"
       ],
-      "remaining": "Complete audit and regression before report."
+      "remaining": "135 tests, 21 modules, Chromium; D2/D3 and live provider/Android acceptance remain separate blockers."
     }
   ],
   "separate_projects": [
