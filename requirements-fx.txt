@@ -1,2 +1,4 @@
 PyJWT==2.15.1
 cryptography==51.0.1
+google-auth==2.63.7
+requests==2.34.2

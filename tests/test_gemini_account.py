@@ -36,3 +36,36 @@ class GeminiTest(unittest.TestCase):
         b,r=backend(OFF,{'models':[other],'nextPageToken':'p2'},{'models':[META]}); self.assertEqual(b.catalog(),{M:LEVELS[M]}); self.assertEqual(r.call_args.kwargs['params']['pageToken'],'p2'); self.assertTrue(all(c.args[0]=='GET' for c in r.call_args_list))
     def test_page_cycle_fails(self):
         pg={'models':[META],'nextPageToken':'loop'}; b,r=backend(OFF,pg,pg); self.assertRaises(GeminiError,b.catalog)
+
+class WireTest(unittest.TestCase):
+    def test_explicit_quota_header_and_no_replay(self):
+        import json,requests
+        from unittest.mock import patch
+        from google.oauth2.credentials import Credentials
+        from agentdesk import gemini_account as g
+        for status in (200,307,401,429,503):
+            with self.subTest(status=status):
+                sent=[]; responses=[(200,META),(200,OFF),(status,DONE)]
+                def wire(session,prepared,**kwargs):
+                    sent.append(prepared);code,obj=responses.pop(0)
+                    rs=requests.Response();rs.status_code=code;rs.url=prepared.url
+                    rs.request=prepared;rs.headers['Content-Type']='application/json'
+                    if code==307:rs.headers['Location']='https://example.invalid/blocked'
+                    rs._content=json.dumps(obj).encode();rs._content_consumed=True;return rs
+                cred=Credentials(token='fixture-not-a-token').with_quota_project(P)
+                with patch.object(g,'_user_adc',return_value=cred),patch.object(requests.sessions.Session,'send',new=wire):
+                    b=g.open_google_backend(P,'ignored-in-fixture','not-a-client')
+                    if status==200:self.assertEqual(run(b)['text'],'answer')
+                    else:self.assertRaises(GeminiError,run,b)
+                self.assertEqual([(h.method,h.url) for h in sent],[('GET',U),('GET',B),('POST',U+':generateContent')])
+                self.assertTrue(all(h.headers.get('x-goog-user-project')==P and 'x-goog-api-key' not in h.headers for h in sent))
+
+    def test_account_profiles_not_inferred_from_alias(self):
+        import tempfile
+        from pathlib import Path
+        from agentdesk.google_profiles import GoogleProfiles
+        with tempfile.TemporaryDirectory() as d:
+            g=GoogleProfiles(Path(d)/'state')
+            self.assertEqual(g.profiles(),[])
+            with self.assertRaises(GeminiError):
+                with g.lock('../wrong',create=True):pass
