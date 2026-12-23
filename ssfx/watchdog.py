@@ -192,7 +192,8 @@ class Watchdog:
             return "authorized"
         if kind in REPORTED and current in {"authorized", "reported"}:
             return "reported"
-        if kind in OBSERVED and current in {"authorized", "reported", "blocked", "unknown"}:
+        if ((kind in OBSERVED and current in {"authorized", "reported", "blocked"})
+                or (current == "unknown" and kind == "independent_readback")):
             return "observed"
         if kind == "confirmed_local_error" and (
                 current in {"pending", "authorized", "reported"}
@@ -201,6 +202,14 @@ class Watchdog:
         if kind == "ambiguous_outcome" and current in {"authorized", "reported"}:
             return "unknown"
         raise WatchdogError("invalid_transition")
+
+    @staticmethod
+    def _state_at(row, now):
+        """Expiry is an unresolved outcome, not a confirmed failure or permission grant."""
+        state, reason = row["state"], row["reason"]
+        if state in {"pending", "authorized", "reported"} and now >= row["deadline_at"]:
+            return "unknown", "deadline_missed"
+        return state, reason
 
     def record(self, key, event_id, *, source, evidence_kind, evidence_digest,
                observed_at, sequence, occurred_at, reason=None):
@@ -239,7 +248,8 @@ class Watchdog:
                 _need(occurred_at >= row["registered_at"] and
                       (row["max_occurrence_at"] is None or occurred_at >= row["max_occurrence_at"]),
                       "stale_occurrence")
-            state = self._transition(row["state"], evidence_kind, reason)
+            current, current_reason = self._state_at(row, observed_at)
+            state = self._transition(current, evidence_kind, reason)
             _need(db.execute("SELECT count(*) FROM wd_event").fetchone()[0] < MAX_EVENTS,
                   "watchdog_capacity")
             db.execute("""INSERT INTO wd_event(
@@ -253,6 +263,11 @@ class Watchdog:
             if evidence_kind != "transport_receipt" and occurred_at is not None:
                 db.execute("""UPDATE wd_attempt SET max_occurrence_at=?
                     WHERE task_id=? AND participant=? AND operation_id=?""", (occurred_at, *selector))
+            if state is None and current != row["state"]:
+                # An accepted supplemental event persists expiry without inventing evidence.
+                db.execute("""UPDATE wd_attempt SET state=?,reason=?
+                    WHERE task_id=? AND participant=? AND operation_id=?""",
+                           (current, current_reason, *selector))
             if state is not None:
                 next_reason = reason if state == "blocked" else (
                     "ambiguous_outcome" if state == "unknown" else None)
@@ -265,9 +280,7 @@ class Watchdog:
     def _project(db, key, row, active, now):
         _time(now)
         _need(now >= row["clock_high_water"], "clock_rollback")
-        state, reason = row["state"], row["reason"]
-        if state in {"pending", "authorized", "reported"} and now >= row["deadline_at"]:
-            state, reason = "unknown", "deadline_missed"
+        state, reason = Watchdog._state_at(row, now)
         active_owner_task = active == row["owner_number"]
         wake = None
         if not active_owner_task:
@@ -315,6 +328,8 @@ class Watchdog:
             aid = hashlib.sha256(json.dumps(unique, separators=(",", ":")).encode("ascii")).hexdigest()
             db.execute("""INSERT INTO wd_alert(alert_id,task_id,participant,operation_id,revision,
                 deadline_at,reason,claimed_at) VALUES(?,?,?,?,?,?,?,?)""", (aid, *unique, now))
-            db.execute("""UPDATE wd_attempt SET clock_high_water=?
-                WHERE task_id=? AND participant=? AND operation_id=?""", (now, *key.tuple()))
+            # Persist an expired hold with the alert claim, without touching evidence times.
+            db.execute("""UPDATE wd_attempt SET clock_high_water=?,state=?,reason=?
+                WHERE task_id=? AND participant=? AND operation_id=?""",
+                       (now, result["state"], result["reason"], *key.tuple()))
             return {"alert_id": aid, **self._project(db, key, self._lookup(db, key), active, now)}
