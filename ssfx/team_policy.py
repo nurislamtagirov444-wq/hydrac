@@ -11,7 +11,7 @@ PLANNED_SLOTS=tuple(f"D{team}-{i:02}" for team,count in ((1,7),(2,5),(3,5)) for 
 ROLES=frozenset({"coordinator","worker","reviewer","reserve"})
 _REQUEST={"owner_task","task_id","base_sha","paths","dependencies","budget","required_capabilities"}
 _AUTH={"role","principal","local_confirmed","acknowledged","available","capabilities","budget_remaining"}
-_ACTIVE={"task_id","worker","reviewer","paths"}
+_ACTIVE={"task_id","worker","reviewer","worker_principal","reviewer_principal","paths"}
 
 class PolicyError(ValueError):
     def __init__(self,code):
@@ -77,7 +77,7 @@ def plan_assignment(request,journal,*,authority,active_assignments,completed_dep
     _need(type(expected_base) is str and re.fullmatch(r"[a-f0-9]{40}",expected_base)
           and type(base) is str and base==expected_base,"stale_base")
     paths=_paths(request["paths"]);approved=_paths(approved_paths)
-    _need(all(any(within(p.casefold(),q.casefold()) for q in approved) for p in paths),"scope_not_approved")
+    _need(all(any(within(p,q) for q in approved) for p in paths),"scope_not_approved")
     deps=_ids(request["dependencies"]);done=_ids(completed_dependencies,256)
     _need(tid not in deps,"self_dependency")
     caps=_ids(request["required_capabilities"])
@@ -85,16 +85,23 @@ def plan_assignment(request,journal,*,authority,active_assignments,completed_dep
     authority=_authority(authority)
     _need(type(active_assignments) is list and len(active_assignments)<=128,"invalid_active_assignments")
     busy=set();busy_principals=set();seen=set();occupied=[]
+    # Active rows carry original trusted principals; current roster may rotate or remove them.
     for a in active_assignments:
         _need(type(a) is dict and set(a)==_ACTIVE and _id(a["task_id"]) and a["task_id"] not in seen,
               "invalid_active_assignment")
         _need(type(a["worker"]) is str and a["worker"] in PLANNED_SLOTS and type(a["reviewer"]) is str
               and a["reviewer"] in PLANNED_SLOTS and a["worker"]!=a["reviewer"],"invalid_active_slots")
+        _need(_id(a["worker_principal"]) and _id(a["reviewer_principal"])
+              and a["worker_principal"]!=a["reviewer_principal"],"invalid_active_principals")
+        _need(not ({a["worker"],a["reviewer"]}&busy)
+              and not ({a["worker_principal"],a["reviewer_principal"]}&busy_principals),"conflicting_active_capacity")
+        ap=_paths(a["paths"])
+        _need(not any(within(p.casefold(),q.casefold()) or within(q.casefold(),p.casefold())
+                      for p in ap for q in occupied),"conflicting_active_paths")
         seen.add(a["task_id"])
-        occupied.extend(_paths(a["paths"]))
-        for slot in (a["worker"],a["reviewer"]):
-            busy.add(slot)
-            if slot in authority:busy_principals.add(authority[slot]["principal"])
+        occupied.extend(ap)
+        busy.update((a["worker"],a["reviewer"]))
+        busy_principals.update((a["worker_principal"],a["reviewer_principal"]))
     def result(status,reason,worker=None,reviewer=None):
         return {"status":status,"reason":reason,"worker":worker,"reviewer":reviewer,
                 "task_id":tid,"base_sha":base,"paths":list(paths),"required_capabilities":sorted(caps),"budget":budget,
