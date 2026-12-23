@@ -54,11 +54,28 @@ class PolicyTests(unittest.TestCase):
         a=auth();a['D1-05']['principal']='local-worker'
         self.assertEqual(plan(authority=a)['reason'],'no_independent_reviewer')
     def test_casefold_overlap_and_dependency_gate(self):
-        active=[dict(task_id='Z1-other',worker='D2-01',reviewer='D3-01',paths=['SSFX'])]
+        active=[dict(task_id='Z1-other',worker='D2-01',reviewer='D3-01',worker_principal='remote-worker',reviewer_principal='remote-reviewer',paths=['SSFX'])]
         self.assertEqual(plan(active_assignments=active)['reason'],'path_conflict')
         self.assertEqual(plan(request(dependencies=['Z1-parent']))['reason'],'dependency_pending')
         self.assertEqual(plan(request(dependencies=['Z1-parent']),completed_dependencies=['Z1-parent'])['status'],'planned')
     def test_shared_principal_busy_and_alias_review_blocked(self):
         a=auth();a['D2-01']=row('worker','local-worker')
-        active=[dict(task_id='Z1-other',worker='D2-01',reviewer='D3-01',paths=['docs'])]
+        active=[dict(task_id='Z1-other',worker='D2-01',reviewer='D3-01',worker_principal='local-worker',reviewer_principal='remote-reviewer',paths=['docs'])]
+        self.assertEqual(plan(authority=a,active_assignments=active)['reason'],'no_eligible_worker')
+    def test_scope_approval_exact_case(self):
+        with self.assertRaises(PolicyError):
+            plan(request(paths=['SSFX/example.py']),approved_paths=['ssfx'])
+    def test_inconsistent_active_assignments_rejected_before_planning(self):
+        a=dict(task_id='Z1-a',worker='D2-01',reviewer='D3-01',worker_principal='wA',reviewer_principal='rA',paths=['docs'])
+        b=dict(task_id='Z1-b',worker='D2-02',reviewer='D3-02',worker_principal='wB',reviewer_principal='rB',paths=['Docs/nested'])
+        with self.assertRaises(PolicyError):plan(active_assignments=[a,b])
+        b['paths']=['different'];b['worker_principal']='rA'
+        with self.assertRaises(PolicyError):plan(active_assignments=[a,b])
+        b['worker_principal']='wB';b['worker']='D2-01'
+        with self.assertRaises(PolicyError):plan(active_assignments=[a,b])
+    def test_original_busy_principal_held_after_rotation_removal(self):
+        active=[dict(task_id='Z1-a',worker='D2-01',reviewer='D3-01',worker_principal='local-worker',reviewer_principal='rA',paths=['docs'])]
+        a=auth();a['D2-01']['principal']='new-principal';a['D2-01']['local_confirmed']=True
+        self.assertEqual(plan(authority=a,active_assignments=active)['reason'],'no_eligible_worker')
+        del a['D2-01']
         self.assertEqual(plan(authority=a,active_assignments=active)['reason'],'no_eligible_worker')

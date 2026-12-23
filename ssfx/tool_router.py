@@ -105,7 +105,8 @@ def route_tool(request, candidates, *, trusted_now, assignment):
         or not _list(assignment.get("required_capabilities"),_id,minimum=0)
         or r["capability"] not in assignment["required_capabilities"]
         or not _int(assignment.get("budget")) or r["budget_units"]>assignment["budget"]
-        or not _list(assignment.get("paths"),path_ok,limit=16)
+        # Team plans own up to 32 paths; a single tool operation may use at most 16.
+        or not _list(assignment.get("paths"),path_ok,limit=32)
         or not _paths_fit(r["paths"],assignment["paths"])):
         return _result("assignment_mismatch")
     eligible=[]
