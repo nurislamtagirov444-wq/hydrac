@@ -48,10 +48,11 @@ class StrictRelayTest(unittest.TestCase):
     def claim(self, raw=None, source="coordinator-host", journal=JOURNAL):
         return self.store.claim_delivery(raw_intent() if raw is None else raw, journal, trusted_source=source)
 
-    def record(self, outcome="delivered", *, intent=None, raw=None, source="worker-host", binding=True):
+    def record(self, outcome="delivered", *, intent=None, raw=None, source="worker-host", binding=True, context=True):
         intent = self.intent if intent is None else intent
         return self.store.record_delivery_receipt(intent, receipt(intent, outcome) if raw is None else raw,
-                    trusted_source=source, observed_binding=intent.binding if binding is True else binding)
+                    trusted_source=source, observed_binding=intent.binding if binding is True else binding,
+                    observed_context=intent.context_binding if context is True else context)
 
     def test_exact_claim_and_receipt_replay_survive_reopen(self):
         self.assertTrue(self.claim())
@@ -88,6 +89,11 @@ class StrictRelayTest(unittest.TestCase):
                                 ("worker-host", {**self.intent.binding, "account_revision": "wrong"})):
             with self.subTest(source=source, binding=binding), self.assertRaises(ValueError):
                 self.record(source=source, binding=binding)
+        for context in (None, {**self.intent.context_binding, "payload_sha256": "f"*64},
+                        {**self.intent.context_binding, "spec_rev": "f"*64},
+                        {**self.intent.context_binding, "source_sha": "f"*40}):
+            with self.subTest(context=context), self.assertRaises(ValueError):
+                self.record(context=context)
         with self.assertRaises(ValueError):
             self.record(raw=receipt(self.intent, intent_sha256="f"*64))
         changed = validate_intent(raw_intent(payload_sha256="f"*64), JOURNAL)
@@ -97,7 +103,9 @@ class StrictRelayTest(unittest.TestCase):
 
     def test_unknown_hold_prevents_retry_and_reassignment(self):
         self.claim()
-        self.assertTrue(self.record("unknown", binding=None))
+        with self.assertRaises(ValueError):
+            self.record("unknown", binding=None, context={**self.intent.context_binding, "nonce_sha256":"f"*64})
+        self.assertTrue(self.record("unknown", binding=None, context=None))
         self.store = self.open()
         self.assertFalse(self.claim())
         for changes in ({"operation_id":"operation-2","nonce_sha256":"f"*64},
@@ -110,7 +118,7 @@ class StrictRelayTest(unittest.TestCase):
             self.record("delivered")
         self.assertEqual(self.store.delivery_state("operation-1"), "unknown")
         self.assertTrue(self.record("definitive_non_execution"))
-        self.assertFalse(self.record("unknown", binding=None))
+        self.assertFalse(self.record("unknown", binding=None, context=None))
         self.assertFalse(self.claim())
         self.assertEqual(self.store.delivery_state("operation-1"), "definitive_non_execution")
 
