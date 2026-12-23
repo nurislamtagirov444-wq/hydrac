@@ -573,7 +573,8 @@ class GoogleQueue:
                 _need(hmac.compare_digest(_digest(lease), row["lease_digest"]), "invalid_lease")
             try:
                 result = validate_receipt(intent, receipt, trusted_source=trusted_source,
-                                          observed_binding=observed_binding)
+                                          observed_binding=observed_binding,
+                                          observed_context=observed_context)
             except ValueError as exc:
                 raise QueueError(getattr(exc, "code", str(exc))) from exc
             outcome = result["status"]
