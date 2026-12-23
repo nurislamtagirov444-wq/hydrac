@@ -130,24 +130,81 @@
     {
       "number": 11,
       "title": "Defensive stress testing and security hardening",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/909484be6f361fc1cc5f10a67c91ee0f519712bc/coordination/task-journal.json",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51405284441",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/research/Z11_AUDIT.md"
+      ],
+      "remaining": "262 named offline checks passed (252 Python, 10 Node); eight adversarial tests include 264 synthetic subcases (118 rejection, 146 valid/mixed, zero failures). Defensive source fixes tested; no live attacks or real provider calls. Host authorization, identity, side effects, operational recovery, and deployment trust boundaries remain separate; this is not exhaustive vulnerability assurance. Practical report delivered; acceptance remains partial."
+    },
+    {
+      "number": 12,
+      "title": "Unified command headquarters web and app",
       "reported": false,
       "implementation": "in_progress",
       "acceptance": "pending",
       "evidence": [
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/909484be6f361fc1cc5f10a67c91ee0f519712bc/coordination/task-journal.json"
       ],
-      "remaining": "Review and harden the owned project using defensive offline synthetic regression tests. No external actions or live account access."
+      "remaining": "Define and build unified command headquarters with verified web/app scope; implementation and practical acceptance pending."
     },
     {
-      "number": 12,
-      "title": "Unified command headquarters web and app",
+      "number": 13,
+      "title": "Fast reliable inter-Dot and SK context delivery",
       "reported": false,
       "implementation": "queued",
       "acceptance": "pending",
       "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/909484be6f361fc1cc5f10a67c91ee0f519712bc/coordination/task-journal.json"
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
       ],
-      "remaining": "Await completion and report of task 11 before initiating implementation."
+      "remaining": "Await completion and report of task 12 before initiating implementation."
+    },
+    {
+      "number": 14,
+      "title": "Team roles, tool and skill orchestration",
+      "reported": false,
+      "implementation": "queued",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
+      ],
+      "remaining": "Await completion and report of task 13 before initiating implementation."
+    },
+    {
+      "number": 15,
+      "title": "Unified audit report and continuity/failover",
+      "reported": false,
+      "implementation": "queued",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
+      ],
+      "remaining": "Await completion and report of task 14 before initiating implementation."
+    },
+    {
+      "number": 16,
+      "title": "Connector documentation and safe Docker MCP integration",
+      "reported": false,
+      "implementation": "queued",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
+      ],
+      "remaining": "Await completion and report of task 15 before initiating implementation."
+    },
+    {
+      "number": 17,
+      "title": "Whole-project meta-audit and accountability index",
+      "reported": false,
+      "implementation": "queued",
+      "acceptance": "pending",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
+      ],
+      "remaining": "Await completion and report of task 16 before initiating implementation."
     }
   ],
   "separate_projects": [
