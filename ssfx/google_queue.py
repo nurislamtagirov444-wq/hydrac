@@ -208,10 +208,19 @@ class GoogleQueue:
 
     @staticmethod
     def _summary(row):
+        # Older ledgers may contain metadata written for non-received outcomes.
+        # Keep historical bytes intact but never present them as provider reports.
+        # Only non-UI modes with a response-derived state may expose those fields.
+        report_visible = (
+            (row["mode"] == "fixture" and row["state"] in {"fixture_received", "report_mismatch"})
+            or (row["mode"] == "request_config_verified"
+                and row["state"] in {"received_unattested", "report_mismatch"})
+        )
         result = {"request_id": row["id"], "route": {k: row[k] for k in sorted(ROUTE_KEYS)},
                 "catalog_revision": row["revision"], "mode": row["mode"], "state": row["state"],
                 "reserve_units": row["reserve_units"], "claimed_at": row["claimed_at"],
-                "reported_model": row["reported_model"], "reported_effort": row["reported_effort"],
+                "reported_model": row["reported_model"] if report_visible else None,
+                "reported_effort": row["reported_effort"] if report_visible else None,
                 "applied_effort_verified": False, "model_identity_attested": False,
                 "fixture": row["mode"] == "fixture"}
         if row["mode"] == "ui_observed":
