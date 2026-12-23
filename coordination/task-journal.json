@@ -80,9 +80,11 @@
       "implementation": "in_progress",
       "acceptance": "pending",
       "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/issues/8"
+        "https://github.com/nurislamtagirov444-wq/hydrac/issues/8",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51360246569",
+        "https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-7997089736"
       ],
-      "remaining": "Implement verified routing and test; live accounts and applied effort verification remain requirements."
+      "remaining": "D1 offline CI 166/166; D2 delivered fixture contract and evidence tests. Integrated CI pending; actual paid/subscription account route and applied effort verification remain unconfirmed."
     },
     {
       "number": 8,

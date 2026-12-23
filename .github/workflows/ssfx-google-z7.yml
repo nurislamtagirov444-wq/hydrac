@@ -46,7 +46,7 @@ jobs:
           PY
           "$RUNNER_TEMP/z7env/bin/python" -m pip --isolated --disable-pip-version-check install --only-binary=:all: --no-deps -r "$RUNNER_TEMP/z7-lock.txt"
           "$RUNNER_TEMP/z7env/bin/python" -m pip check
-      - name: Run journal CLI, 21 prior suites, three local Google gates and all extra suites on loopback only
+      - name: Run journal CLI, 21 prior suites, four Google gates and all extra suites on loopback only
         run: |
           set -euo pipefail
           private=$(mktemp -d "$RUNNER_TEMP/z7-test.XXXXXX")
@@ -63,7 +63,7 @@ jobs:
           test_provider_contract test_queue_v2 test_ss_coordination test_ssfx_batch test_ssfx_relay
           test_ssfx_relay_kr test_ssfx_task_protocol test_ssfx_journal
           test_ssfx_z6_relay_context test_ssfx_z6_protocol test_ssfx_audit_truth
-          test_ssfx_google_plan test_ssfx_google_queue test_ssfx_google_truth
+          test_ssfx_google_plan test_ssfx_google_queue test_ssfx_google_truth test_ssfx_google_provider
           """.split())
           path=Path("coordination/task-journal.json")
           tasks=json.loads(path.read_text(encoding="utf-8"))["tasks"]
