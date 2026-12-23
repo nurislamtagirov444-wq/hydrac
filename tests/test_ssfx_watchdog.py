@@ -235,6 +235,25 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(out["state"], "observed")
         self.assertEqual(out["last_evidence_at"], 110)
 
+    def test_exact_readback_can_settle_unknown_with_pre_timeout_result(self):
+        self.register()
+        self.event("auth", "coordinator_assignment", now=101)
+        self.event("timeout", "ambiguous_outcome", now=119)
+        self.rejected("stale_occurrence", self.event, "old-weak", "self_report",
+                      now=120, occurred_at=110, source=self.key.participant)
+        self.rejected("stale_occurrence", self.event, "pre-registration",
+                      "independent_readback", now=120, occurred_at=99, source="checker")
+        self.event("exact-result", "independent_readback", now=120,
+                   occurred_at=110, source="checker")
+        out = self.read(now=120)
+        self.assertEqual(out["state"], "observed")
+        self.assertEqual(out["last_evidence_at"], 110)
+        self.assertFalse(out["retry_allowed"])
+        # Retain the occurrence watermark despite accepting prior exact outcome.
+        self.rejected("stale_occurrence", self.event, "old-after-proof", "self_report",
+                      now=121, occurred_at=115, source=self.key.participant)
+        self.assertEqual(self.read(now=121)["state"], "observed")
+
     def test_durable_concurrent_alert_claim_does_not_repeat(self):
         self.register()
         def claim(_):
