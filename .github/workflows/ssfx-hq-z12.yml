@@ -176,6 +176,7 @@ jobs:
           name: z12-hq-browser-and-pwa
           path: |
             dist/hq-z12/hq-desktop.png
+            dist/hq-z12/hq-technical.png
             dist/hq-z12/hq-mobile.png
             dist/hq-z12/hq-pwa-source.zip
           if-no-files-found: error
