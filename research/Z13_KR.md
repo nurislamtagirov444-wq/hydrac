@@ -1,0 +1,33 @@
+# Z13 — independent KR and acceptance boundary
+
+Static review at the exact worker revisions below. Tests were inspected, not executed in this review. A later exact CI checkout and logs are required before calling the tests passed.
+
+## Reviewed interfaces and findings
+
+| Layer / exact source | Independent finding and resolution |
+| --- | --- |
+| [Delivery contract, final 6e76cf6d](https://github.com/nurislamtagirov444-wq/hydrac/commit/6e76cf6d762210b0ca3ea602ba9b3e0b44af6d35) | Pure frozen intent with current owner-task gate, exact recipient/route/account incarnation/catalog/host/tab/chat, source/spec/operation and payload/nonce digests. Originally receipt validation compared destination but not separately observed context: a request echo was insufficient. Final interface requires both observed binding and independently supplied exact context binding for every non-unknown receipt; missing/mismatched context rejects. Unknown may lack observations but never grants retry. Context must be obtained by a trusted host; a digest is not a signature or proof of rendering/execution. |
+| [Relay, final caad15e2](https://github.com/nurislamtagirov444-wq/hydrac/commit/caad15e258d7f7b626629cabc3e9541b4d3a132a) | Existing manifest-bound store extended with immutable operation reservation, unique nonce and logical owner-task/subtask slot, role-gated claim, exact authorized recipient host, receipt collision and replay checks. Unknown cannot become a fresh claim; only exact terminal reconciliation. Context requirement forwarded to validator. Independent review caught a synthetic invalid provider/transport pair in the initial relay tests; corrected test-only [2aca262b](https://github.com/nurislamtagirov444-wq/hydrac/commit/2aca262b1c8f5be5de6edd68e1931acbca121656). No broadening of the production capability allowlist. |
+| [Google bound UI, final ae6f420a](https://github.com/nurislamtagirov444-wq/hydrac/commit/ae6f420a1e01fd9fae6fa283dd36af05ea637764) | Existing queue used for route-specific reservation, budget and lease, durable opt-in blocks unbound claims/recheck, exact route and current journal/context, one-shot consumed before any hypothetical send, receipt context passed to common validator. Existing legacy settlement remains possible where appropriate; it is not a new unbound attempt. Revocation prevents pre-send consumption; old exact unknown result may reconcile without granting a new lease. No actual dispatcher. Local consume returns dispatch_authorized=false. |
+
+Contract context fields are task_id, spec_rev, source_sha, operation_id, intent_sha256, payload_sha256 and nonce_sha256. These bind a local intent and rendered payload reference. They do not independently establish a remote conversation lineage. UI tab/chat identifiers are mandated for that lane; non-UI mailbox/API routes intentionally lack UI tab/chat fields and continuity in a particular existing remote conversation is not verified. Do not equate this local contract with live SK or external account control.
+
+## Synthetic regression plan and static observations
+
+Read eight delivery-contract test methods, six relay test methods, and four bound Google test methods (18 total); none executed by this review. Cross-layer integration and existing regressions must also run.
+
+1. Wrong task/source/spec/recipient or route/account incarnation/tab/chat/context/digest: reject before consumption; unknown may omit observations and cannot promote evidence.
+2. Same operation and same claim/receipt: duplicate no-op across restart; conflicting receipt/operation or reused nonce rejects. A concurrent exact claim must create one reservation.
+3. Unknown outcome or lost return after reservation: original operation and logical slot held; no retry or reassignment. Exact independently obtained context and evidence may settle it; unknown cannot become a fresh send.
+4. Revocation, stale journal, invalid capability, wrong lease and wrong rendered payload: stop. Existing exact receipt may settle original operation but never reauthorize external dispatch. UI response needs response presence and matching nonce; never promote requested/UI configuration to provider runtime facts.
+5. Existing report-only reducer, watchdog, context packer, journal, HQ and legacy route paths remain distinct consumers of existing authorities. Old reports or shared login must not forge trusted host/observed artifacts or independently confirmed agents.
+6. Queue and relay are separate local transactions: simulate a crash between reservation, one-shot consumption and receipt persistence. Reconcile exact original records, do not claim remote exactly-once. An independently invented operation ID in a hostile host is outside these guarantees.
+
+A separate [public B13 design review](https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8004991897) reinforces exact auth incarnation and context manifest, non-atomic DB coordination, bounded recovery and synthetic profiling. It reports review workers; no independently authenticated provider identity, applied mode, or worker execution inference is made here. Keep context cache scoped to recipient, task, source/spec and authorization; invalidate on cancellation or scope/revision change. Measure local validation/packing/reservation p50/p95 independently of end-to-end wait; do not infer live latency, actual token savings or quota from fixture timing.
+
+## Residual acceptance gates
+
+- The trusted host must independently authenticate actual principal, obtain the current authorized journal/manifest and route, match actual account incarnation, tab/document/chat/context generation and exact rendered payload, enforce approvals/revocation and budget, and correlate both relay and route reservation. Neither local DB establishes cross-DB atomic operation with remote send.
+- A digest and nonce are correlation aids, not proof of account ownership, successful external delivery or provider reasoning effort. Provider mode support must be observed via supported documented mechanisms; strict attestation remains unavailable where unsupported.
+- The owner-approved external recipient roster/identity, including additional participant and SK/remote API continuation, must be separately enrolled and verified. Current recipient validation is restricted to the configured D1–D3 plan; do not infer D4 or every planned worker active. Report, transport receipt, observed artifact and independently verified real execution are different grades.
+- No live transition, dispatch, token/cost measurement, external provider/account use or new authorization was established by this static review. Local regression success would demonstrate the tested contracts only, not complete live acceptance or absence of all defects.
