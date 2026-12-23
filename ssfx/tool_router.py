@@ -17,7 +17,7 @@ SENSITIVITIES = {"public", "private"}
 MAX_TIME = 253402300799
 MAX_COST = 10**12
 REQUEST = frozenset("owner_task task_id base_sha worker capability action sensitivity account_alias target_id paths model effort budget_units paid_authorized approved_route_ids prior_outcome require_attestation".split())
-CANDIDATE = frozenset("route_id kind capability actions sensitivity account_alias target_id paths model effort cost_units paid status evidence_grade evidence_ref observed_at expires_at model_attested base_sha".split())
+CANDIDATE = frozenset("route_id kind worker capability actions sensitivity account_alias target_id paths model effort cost_units paid status evidence_grade evidence_ref observed_at expires_at model_attested base_sha".split())
 
 class RouterError(ValueError):
     def __init__(self, code):
@@ -84,7 +84,7 @@ def route_tool(request, candidates, *, trusted_now, assignment):
     ids=set()
     for c in candidates:
         _need(type(c) is dict and c.keys()==CANDIDATE, "invalid_candidate")
-        _need(all(_id(c[k]) for k in ("route_id","capability","account_alias","target_id","evidence_ref"))
+        _need(all(_id(c[k]) for k in ("route_id","worker","capability","account_alias","target_id","evidence_ref"))
               and _sha(c["base_sha"]) and _enum(c["kind"],KINDS)
               and _list(c["actions"],lambda x:_enum(x,ACTIONS),limit=3)
               and _enum(c["sensitivity"],SENSITIVITIES)
@@ -102,6 +102,9 @@ def route_tool(request, candidates, *, trusted_now, assignment):
     if (type(assignment) is not dict or assignment.get("status")!="planned"
         or assignment.get("dispatch") is not False or assignment.get("authority_granted") is not False
         or any(assignment.get(k)!=r[k] for k in ("task_id","worker","base_sha"))
+        or not _list(assignment.get("required_capabilities"),_id,minimum=0)
+        or r["capability"] not in assignment["required_capabilities"]
+        or not _int(assignment.get("budget")) or r["budget_units"]>assignment["budget"]
         or not _list(assignment.get("paths"),path_ok,limit=16)
         or not _paths_fit(r["paths"],assignment["paths"])):
         return _result("assignment_mismatch")
@@ -110,7 +113,7 @@ def route_tool(request, candidates, *, trusted_now, assignment):
         if (c["route_id"] not in r["approved_route_ids"] or c["status"]!="verified"
             or c["evidence_grade"]!="independent"
             or not c["observed_at"]<=trusted_now<c["expires_at"]
-            or any(c[k]!=r[k] for k in ("base_sha","capability","account_alias","target_id","model","effort"))
+            or any(c[k]!=r[k] for k in ("base_sha","worker","capability","account_alias","target_id","model","effort"))
             or r["action"] not in c["actions"] or not _paths_fit(r["paths"],c["paths"])
             or r["sensitivity"]=="private" and c["sensitivity"]!="private"
             or c["cost_units"] is None or c["cost_units"]>r["budget_units"]
