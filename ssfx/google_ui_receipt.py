@@ -152,3 +152,30 @@ def inspect_ui_observation(config, *, outcome, response_present, observed_nonce=
         return unknown("nonce_mismatch", True, False)
     return UIObservationReceipt(config, "received_ui_observed",
                                 "ui_response_observed", True, True)
+
+
+def validate_bound_ui(config, intent, *, observed_binding, observed_context):
+    """Match the independently host-observed route and context to one intent.
+
+    Labels and digests correlate supplied observations, not live identity or
+    provider execution. The caller must obtain observations independently and
+    enforce current user consent. No external action or credential access.
+    """
+    from .delivery_contract import DeliveryIntent
+    _need(type(config) is UIConfigObservation and type(intent) is DeliveryIntent,
+          "validated_ui_intent_required")
+    _need(intent.transport == "ui_observed" and intent.provider == "studio_ui"
+          and intent.operation_id == config.request_id
+          and intent.model == config.requested_model
+          and intent.effort == config.requested_effort
+          and hmac.compare_digest(intent.payload_sha256, config.payload_sha256)
+          and hmac.compare_digest(intent.nonce_sha256, config.expected_nonce_sha256),
+          "ui_intent_mismatch")
+    for observed, expected, code in (
+        (observed_binding, intent.binding, "ui_route_binding_mismatch"),
+        (observed_context, intent.context_binding, "ui_context_binding_mismatch"),
+    ):
+        _need(type(observed) is dict and observed.keys() == expected.keys()
+              and all(type(observed[k]) is type(v) and observed[k] == v
+                      for k, v in expected.items()), code)
+    return True

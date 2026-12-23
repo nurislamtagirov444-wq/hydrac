@@ -21,9 +21,12 @@ Unknown attempts consume budget and retain their concurrency slot until settled.
 The request ID must be the caller's stable external operation ID; choosing a new
 ID does not make an unresolved attempt safe to repeat. Equal payloads may be
 independent operations, so payload equality alone is not a replay detector.
+Bound UI operations use the same external intent as the relay; the host must
+coordinate their separate DBs. Neither grants dispatch or attests real identity.
 """
 from contextlib import contextmanager, closing
-from .google_ui_receipt import UIConfigObservation, validate_ui_preflight, inspect_ui_observation
+from .google_ui_receipt import UIConfigObservation, validate_ui_preflight, inspect_ui_observation, validate_bound_ui
+from .delivery_contract import DeliveryIntent, validate_intent, validate_receipt
 import hashlib
 import hmac
 import os
@@ -131,6 +134,13 @@ class GoogleQueue:
                 no_key INTEGER NOT NULL CHECK(no_key=1),
                 receipt_reason TEXT, response_present INTEGER CHECK(response_present IN (0,1)),
                 nonce_match INTEGER CHECK(nonce_match IN (0,1)));
+              CREATE TABLE IF NOT EXISTS gq_bound_account(
+                account TEXT PRIMARY KEY REFERENCES gq_account(account));
+              CREATE TABLE IF NOT EXISTS gq_ui_bound(
+                id TEXT PRIMARY KEY REFERENCES gq_ui_plan(id),
+                intent_sha256 TEXT NOT NULL UNIQUE,
+                consumed INTEGER NOT NULL DEFAULT 0 CHECK(consumed IN (0,1)),
+                evidence_sha256 TEXT);
               COMMIT;
             """)
 
@@ -184,6 +194,38 @@ class GoogleQueue:
                   "unconfigured_account")
             db.execute("INSERT OR IGNORE INTO gq_ui_auth(account) VALUES(?)", (account,))
 
+    def authorize_bound_ui(self, account, *, owner_authorized=False):
+        """Explicit opt-in is durable: this account cannot claim unbound UI jobs.
+        Revoke_ui removes authorization; the bound-only policy is retained.
+        """
+        _ident(account)
+        _need(owner_authorized is True, "operator_confirmation_required")
+        with self._tx() as db:
+            _need(db.execute("SELECT 1 FROM gq_account WHERE account=?", (account,)).fetchone() is not None,
+                  "unconfigured_account")
+            db.execute("INSERT OR IGNORE INTO gq_ui_auth VALUES(?)", (account,))
+            db.execute("INSERT OR IGNORE INTO gq_bound_account VALUES(?)", (account,))
+
+    @staticmethod
+    def _bound_account(db, account):
+        return db.execute("SELECT 1 FROM gq_bound_account WHERE account=?", (account,)).fetchone() is not None
+
+    @staticmethod
+    def _bound_job(row, intent):
+        _need(type(intent) is DeliveryIntent and row["intent_sha256"] == intent.sha256,
+              "ui_intent_mismatch")
+
+    @staticmethod
+    def _bound_observation(config, intent, observed_binding, observed_context, journal=None):
+        try:
+            _need(type(intent) is DeliveryIntent, "validated_ui_intent_required")
+            if journal is not None:
+                _need(validate_intent(intent.as_dict(), journal) == intent, "ui_intent_mismatch")
+            validate_bound_ui(config, intent, observed_binding=observed_binding,
+                              observed_context=observed_context)
+        except ValueError as exc:
+            raise QueueError(getattr(exc, "code", str(exc))) from exc
+
     def revoke_ui(self, account):
         """Revoke future UI reservations. Existing in-flight receipts may still settle."""
         _ident(account)
@@ -200,8 +242,8 @@ class GoogleQueue:
     @staticmethod
     def _job(db, request_id):
         row = db.execute("SELECT j.*,u.nonce_digest,u.observed_model,u.observed_effort_label,u.no_key,"
-                         "u.receipt_reason,u.response_present,u.nonce_match FROM gq_job j "
-                         "LEFT JOIN gq_ui_plan u ON j.id=u.id WHERE j.id=?",
+                         "u.receipt_reason,u.response_present,u.nonce_match,b.intent_sha256,b.consumed,b.evidence_sha256 FROM gq_job j "
+                         "LEFT JOIN gq_ui_plan u ON j.id=u.id LEFT JOIN gq_ui_bound b ON j.id=b.id WHERE j.id=?",
                          (_ident(request_id),)).fetchone()
         _need(row is not None, "unknown_request")
         return row
@@ -231,6 +273,9 @@ class GoogleQueue:
                           nonce_match=None if row["nonce_match"] is None else bool(row["nonce_match"]),
                           runtime_model=None, runtime_effort=None, additional_cost_verified=False,
                           payload_binding_verified=False, verified_live=False, retry_allowed=False)
+            if row["intent_sha256"] is not None:
+                result.update(intent_sha256=row["intent_sha256"], pre_send_consumed=bool(row["consumed"]),
+                              readback_evidence_sha256=row["evidence_sha256"], dispatch_authorized=False)
         return result
 
     @staticmethod
@@ -263,8 +308,19 @@ class GoogleQueue:
                              reserve_units=reserve_units, catalog_revision=catalog_revision,
                              mode="ui_observed", ui_config=config)
 
+    def enqueue_bound_ui(self, intent, config, route, *, journal, observed_binding,
+                         observed_context, reserve_units, catalog_revision):
+        _need(journal is not None, "current_journal_required")
+        self._bound_observation(config, intent, observed_binding, observed_context, journal)
+        r = _route(route)
+        _need(r == (intent.provider, intent.account_alias, intent.model, intent.effort)
+              and catalog_revision == intent.catalog_rev, "ui_intent_mismatch")
+        return self._enqueue(intent.operation_id, route, intent.payload_sha256,
+                             reserve_units=reserve_units, catalog_revision=catalog_revision,
+                             mode="ui_observed", ui_config=config, intent=intent)
+
     def _enqueue(self, request_id, route, payload_sha256, *, reserve_units, catalog_revision,
-                 mode, ui_config=None):
+                 mode, ui_config=None, intent=None):
         rid = _ident(request_id); r = _route(route); _ident(catalog_revision)
         _need(type(payload_sha256) is str and SHA256.fullmatch(payload_sha256), "invalid_payload_digest")
         _integer(reserve_units, 1, 1000000000)
@@ -275,12 +331,17 @@ class GoogleQueue:
             _need(mode != "request_config_verified" or cfg["config_only"], "config_only_not_authorized")
             if ui_config is not None:
                 self._ui_authorized(db, r[1])
+                _need(self._bound_account(db, r[1]) == (intent is not None), "ui_bound_mode_required")
+            elif self._bound_account(db, r[1]):
+                raise QueueError("ui_bound_mode_required")
             old = db.execute("SELECT provider,account,model,effort,revision,payload_sha256,reserve_units,mode "
                              "FROM gq_job WHERE id=?", (rid,)).fetchone()
             if old:
                 _need(tuple(old) == values, "idempotency_conflict")
                 if ui_config is not None:
-                    _need(self._ui_config(self._job(db, rid)) == ui_config, "idempotency_conflict")
+                    old_row = self._job(db, rid)
+                    _need(self._ui_config(old_row) == ui_config and
+                          old_row["intent_sha256"] == (intent.sha256 if intent else None), "idempotency_conflict")
             else:
                 if ui_config is not None:
                     _need(db.execute("SELECT 1 FROM gq_ui_plan WHERE nonce_digest=?",
@@ -293,6 +354,8 @@ class GoogleQueue:
                     db.execute("INSERT INTO gq_ui_plan(id,nonce_digest,observed_model,observed_effort_label,no_key)"
                                " VALUES(?,?,?,?,1)", (rid, ui_config.expected_nonce_sha256,
                                ui_config.observed_model, ui_config.observed_effort_label))
+                    if intent is not None:
+                        db.execute("INSERT INTO gq_ui_bound(id,intent_sha256) VALUES(?,?)", (rid, intent.sha256))
             return self._summary(self._job(db, rid))
 
     def claim(self, request_id, capabilities):
@@ -314,7 +377,16 @@ class GoogleQueue:
         return self._claim(request_id, capabilities, ui_config=config,
                            confirmed_payload_sha256=confirmed_payload_sha256)
 
-    def _claim(self, request_id, capabilities, *, ui_config=None, confirmed_payload_sha256=None):
+    def claim_bound_ui(self, request_id, capabilities, config, *, intent, journal,
+                       observed_binding, observed_context, confirmed_payload_sha256):
+        _need(journal is not None, "current_journal_required")
+        self._bound_observation(config, intent, observed_binding, observed_context, journal)
+        _need(type(confirmed_payload_sha256) is str and SHA256.fullmatch(confirmed_payload_sha256),
+              "invalid_payload_digest")
+        return self._claim(request_id, capabilities, ui_config=config,
+                           confirmed_payload_sha256=confirmed_payload_sha256, intent=intent)
+
+    def _claim(self, request_id, capabilities, *, ui_config=None, confirmed_payload_sha256=None, intent=None):
         _need(type(capabilities) is dict and set(capabilities) == ROUTE_KEYS | {"catalog_revision"},
               "invalid_capability")
         cap = _route({k: capabilities[k] for k in ROUTE_KEYS})
@@ -322,6 +394,9 @@ class GoogleQueue:
         with self._tx() as db:
             row = self._job(db, request_id)
             _need(row["state"] == "queued", "not_queued")
+            _need(self._bound_account(db, row["account"]) == (intent is not None), "ui_bound_mode_required")
+            if row["intent_sha256"] is not None or intent is not None:
+                self._bound_job(row, intent)
             _need(cap == tuple(row[k] for k in ("provider","account","model","effort"))
                   and revision == row["revision"], "capability_mismatch")
             # No Google interface integrated here independently attests executed model AND effort.
@@ -377,6 +452,7 @@ class GoogleQueue:
             row = self._job(db, request_id)
             _need(row["state"] == "dispatching", "not_dispatching")
             _need(row["mode"] == "ui_observed" and row["provider"] == "studio_ui", "ui_mode_required")
+            _need(row["intent_sha256"] is None and not self._bound_account(db, row["account"]), "ui_bound_mode_required")
             _need(hmac.compare_digest(_digest(lease), row["lease_digest"]), "invalid_lease")
             self._ui_authorized(db, row["account"])
             _need(observed_account == row["account"], "ui_account_mismatch")
@@ -386,6 +462,41 @@ class GoogleQueue:
             _need(hmac.compare_digest(row["payload_sha256"], confirmed_payload_sha256),
                   "payload_digest_mismatch")
             return {**self._summary(row), "local_recheck_passed": True,
+                    "dispatch_authorized": False}
+
+    def recheck_bound_ui(self, request_id, lease, *, capabilities, config, intent,
+                         journal, observed_binding, observed_context,
+                         confirmed_payload_sha256):
+        """Durable one-shot pre-send marker, not actual send authorization.
+
+        Host must freshly observe the exact route, tab, chat, current context
+        and owner consent, and coordinate the relay's same logical operation.
+        A lost return or side effect is UNKNOWN; never consume a second time.
+        """
+        _need(journal is not None, "current_journal_required")
+        self._bound_observation(config, intent, observed_binding, observed_context, journal)
+        _need(type(lease) is str and SHA256.fullmatch(lease), "invalid_lease")
+        _need(type(capabilities) is dict and set(capabilities) == ROUTE_KEYS | {"catalog_revision"},
+              "invalid_capability")
+        cap = _route({k: capabilities[k] for k in ROUTE_KEYS})
+        revision = _ident(capabilities["catalog_revision"])
+        _need(type(confirmed_payload_sha256) is str and SHA256.fullmatch(confirmed_payload_sha256),
+              "invalid_payload_digest")
+        with self._tx() as db:
+            row = self._job(db, request_id)
+            _need(row["state"] == "dispatching", "not_dispatching")
+            self._bound_job(row, intent)
+            self._ui_authorized(db, row["account"])
+            _need(self._bound_account(db, row["account"]), "ui_bound_mode_required")
+            _need(hmac.compare_digest(_digest(lease), row["lease_digest"]), "invalid_lease")
+            _need(not row["consumed"], "pre_send_already_consumed")
+            _need(cap == tuple(row[k] for k in ("provider","account","model","effort"))
+                  and revision == row["revision"], "capability_mismatch")
+            _need(self._ui_config(row) == config, "ui_plan_mismatch")
+            _need(hmac.compare_digest(row["payload_sha256"], confirmed_payload_sha256),
+                  "payload_digest_mismatch")
+            db.execute("UPDATE gq_ui_bound SET consumed=1 WHERE id=?", (request_id,))
+            return {**self._summary(self._job(db, request_id)), "local_recheck_passed": True,
                     "dispatch_authorized": False}
 
     def finish(self, request_id, lease, *, outcome, reported_model=None, reported_effort=None):
@@ -423,12 +534,71 @@ class GoogleQueue:
             row = self._job(db, request_id)
             _need(row["state"] == "dispatching", "not_dispatching")
             _need(row["mode"] == "ui_observed" and row["provider"] == "studio_ui", "ui_mode_required")
+            _need(row["intent_sha256"] is None, "ui_bound_mode_required")
             _need(hmac.compare_digest(_digest(lease), row["lease_digest"]), "invalid_lease")
             receipt = inspect_ui_observation(self._ui_config(row), outcome=outcome,
                                              response_present=response_present, observed_nonce=observed_nonce)
             db.execute("UPDATE gq_ui_plan SET receipt_reason=?,response_present=?,nonce_match=? WHERE id=?",
                        (receipt.reason, receipt.response_present, receipt.nonce_match, request_id))
             db.execute("UPDATE gq_job SET state=?,lease_digest=NULL WHERE id=?", (receipt.state, request_id))
+            return self._summary(self._job(db, request_id))
+
+    def finish_bound_ui(self, request_id, lease, *, intent, receipt, trusted_source,
+                        observed_binding=None, observed_context=None,
+                        response_present=None, observed_nonce=None):
+        _need(type(lease) is str and SHA256.fullmatch(lease), "invalid_lease")
+        return self._settle_bound(request_id, intent=intent, receipt=receipt,
+                                  trusted_source=trusted_source, observed_binding=observed_binding,
+                                  observed_context=observed_context, response_present=response_present,
+                                  observed_nonce=observed_nonce, lease=lease)
+
+    def settle_bound_unknown(self, request_id, *, intent, receipt, trusted_source,
+                             observed_binding=None, observed_context=None,
+                             response_present=None, observed_nonce=None):
+        """Reconcile original UNKNOWN only with matching host receipt, no new lease."""
+        return self._settle_bound(request_id, intent=intent, receipt=receipt,
+                                  trusted_source=trusted_source, observed_binding=observed_binding,
+                                  observed_context=observed_context, response_present=response_present,
+                                  observed_nonce=observed_nonce)
+
+    def _settle_bound(self, request_id, *, intent, receipt, trusted_source,
+                      observed_binding, observed_context, response_present, observed_nonce,
+                      lease=None):
+        with self._tx() as db:
+            row = self._job(db, request_id)
+            _need(row["state"] == ("dispatching" if lease is not None else "unknown"),
+                  "not_dispatching" if lease is not None else "not_unknown")
+            self._bound_job(row, intent)
+            if lease is not None:
+                _need(hmac.compare_digest(_digest(lease), row["lease_digest"]), "invalid_lease")
+            try:
+                result = validate_receipt(intent, receipt, trusted_source=trusted_source,
+                                          observed_binding=observed_binding,
+                                          observed_context=observed_context)
+            except ValueError as exc:
+                raise QueueError(getattr(exc, "code", str(exc))) from exc
+            outcome = result["status"]
+            config = self._ui_config(row)
+            if outcome != "unknown":
+                self._bound_observation(config, intent, observed_binding, observed_context)
+            if outcome in {"observed", "delivered"}:
+                _need(bool(row["consumed"]), "pre_send_not_consumed")
+            if outcome == "observed":
+                observation = inspect_ui_observation(config, outcome="received",
+                                                     response_present=response_present,
+                                                     observed_nonce=observed_nonce)
+                state, reason, present, matched = (observation.state, observation.reason,
+                                                   observation.response_present, observation.nonce_match)
+            else:
+                _need(response_present is None and observed_nonce is None, "metadata_without_response")
+                state = "known_failure" if outcome == "definitive_non_execution" else "unknown"
+                reason = "definitive_non_execution" if state == "known_failure" else "submission_outcome_unknown"
+                present = matched = None
+            db.execute("UPDATE gq_ui_plan SET receipt_reason=?,response_present=?,nonce_match=? WHERE id=?",
+                       (reason, present, matched, request_id))
+            db.execute("UPDATE gq_ui_bound SET evidence_sha256=? WHERE id=?",
+                       (result["evidence_sha256"], request_id))
+            db.execute("UPDATE gq_job SET state=?,lease_digest=NULL WHERE id=?", (state, request_id))
             return self._summary(self._job(db, request_id))
 
     def recover(self, request_id, *, worker_stopped=False):
@@ -451,5 +621,6 @@ class GoogleQueue:
         with self._tx() as db:
             row = self._job(db, request_id)
             _need(row["state"] == "unknown", "not_unknown")
+            _need(row["intent_sha256"] is None, "ui_bound_mode_required")
             db.execute("UPDATE gq_job SET state='unknown_closed' WHERE id=?", (request_id,))
             return self._summary(self._job(db, request_id))
