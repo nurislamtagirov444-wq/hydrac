@@ -61,15 +61,21 @@ printf 'AVD creation and emulator discovery verified: %s\n' "$name"
 
 phase=boot
 accel=off; boot_budget=600
+emu_env=()
 if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
   accel=on; boot_budget=300
+else
+  # https://developer.android.com/studio/run/emulator-commandline
+  # The documented TCG opt-in affects only this emulator process.
+  emu_env=(env ANDROID_I_WANT_MY_TCG=yes)
+  echo 'KVM unavailable; trying documented but unsupported and slow TCG software mode.'
 fi
 printf 'Emulator acceleration=%s, boot+PM deadline=%ss\n' "$accel" "$boot_budget"
 # Do not modify runner users, groups or /dev/kvm permissions.
 bounded 15 "$ADB" start-server
 devices=$(bounded 8 "$ADB" devices)
 if grep -Eq "^$ANDROID_SERIAL[[:space:]]" <<<"$devices"; then die 'target serial already occupied'; fi
-"$emu" -avd "$name" -port 5554 -accel "$accel" -gpu swiftshader -no-window -no-snapshot \
+"${emu_env[@]}" "$emu" -avd "$name" -port 5554 -accel "$accel" -gpu swiftshader -no-window -no-snapshot \
   -no-boot-anim -no-audio -camera-back none -camera-front none >"$log" 2>&1 &
 pid=$!
 finish() {
