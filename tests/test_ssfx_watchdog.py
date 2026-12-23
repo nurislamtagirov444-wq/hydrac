@@ -147,6 +147,9 @@ class WatchdogTests(unittest.TestCase):
         self.event("timeout", "ambiguous_outcome", now=102, key=other)
         self.assertEqual(self.read(key=other)["recommendation"], "reconcile_only")
         self.rejected("invalid_transition", self.event, "retry", "coordinator_assignment", key=other)
+        # A current permission error does not settle an earlier ambiguous operation.
+        self.rejected("invalid_transition", self.event, "new-denial", "confirmed_local_error",
+                      now=111, key=other, reason="permission_denied")
         self.event("late-report", "self_report", now=112, key=other, source=other.participant)
         self.assertEqual(self.read(now=113, key=other)["state"], "unknown")
         self.event("late-proof", "independent_readback", now=114, key=other, source="checker")
