@@ -57,6 +57,7 @@ def recommend_handoff(request,journal,*,authority,active_assignments,completed_d
     if (type(request) is not dict or p["task_id"]!=request.get("task_id")
         or p["base_sha"]!=request.get("base_sha") or p["base_sha"]!=expected_base
         or p["prior_intent_digest"]!=prior_intent.sha256
+        or p["prior_principal"]!=prior_intent.host_id
         or request.get("task_id")==prior_intent.task_id
         or p["new_operation_id"]==prior_intent.operation_id
         or p["new_nonce_sha256"]==prior_intent.nonce_sha256):
