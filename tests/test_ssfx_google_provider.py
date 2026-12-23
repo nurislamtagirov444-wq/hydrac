@@ -1,8 +1,9 @@
 """Offline regression fixtures; no provider credentials or network."""
 import unittest
 from copy import deepcopy
+from dataclasses import replace
 
-from ssfx.google_provider import MODEL, run_fixture, run_compiled_fixture
+from ssfx.google_provider import MODEL, GoogleEvidence, run_fixture, run_compiled_fixture
 from ssfx.task_protocol import compile_task
 
 
@@ -58,6 +59,36 @@ class TestGoogleProvider(unittest.TestCase):
         self.assertEqual(result.reported_model_version, MODEL)
         self.assertTrue(result.model_match)
         self.assertTrue(result.response_id_present)
+
+    def test_fixture_evidence_cannot_be_promoted_by_constructor_or_replace(self):
+        result = self.fixture(good())
+        forbidden = dict(status="completed", verification="verified",
+                         identity_attested=True, verified_live=True,
+                         reported_effort="high", effort_match=True,
+                         evidence_kind="provider")
+        for key, value in forbidden.items():
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                replace(result, **{key: value})
+            with self.subTest(constructor_field=key), self.assertRaises(TypeError):
+                GoogleEvidence(MODEL, "high", **{key: value})
+        self.assert_blocked(result, "effective_effort_unattested")
+
+    def test_fixture_model_metadata_is_consistent_with_reason(self):
+        result = self.fixture(good())
+        for patch in (dict(reported_model_version="other"),
+                      dict(model_match=False), dict(model_match=1),
+                      dict(response_id_present=False), dict(response_id_present=1),
+                      dict(reason="model_version_mismatch"),
+                      dict(reason="arbitrary raw response")):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                replace(result, **patch)
+        with self.assertRaises(ValueError):
+            GoogleEvidence(MODEL, "high", reported_model_version=MODEL,
+                           model_match=True, response_id_present=True,
+                           reason="response_id_missing")
+        with self.assertRaises(ValueError):
+            GoogleEvidence(MODEL, "high", reported_model_version=MODEL,
+                           model_match=False, reason="model_version_mismatch")
 
     def test_wrong_version(self):
         d = good()
