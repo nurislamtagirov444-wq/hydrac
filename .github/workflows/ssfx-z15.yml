@@ -175,7 +175,7 @@ jobs:
                   continue
               suite=unittest.TestLoader().discover("tests",pattern=p.name)
               minimum={"test_ssfx_z15_continuity":17,"test_ssfx_z15_channel":16,
-                       "test_ssfx_z15_audit":11,"test_ssfx_z15_handoff":5}.get(p.stem,1)
+                       "test_ssfx_z15_audit":11,"test_ssfx_z15_handoff":6}.get(p.stem,1)
               if suite.countTestCases()<minimum: raise SystemExit("Required suite coverage reduced: "+p.name)
               result=unittest.TextTestRunner(verbosity=2).run(suite)
               if not result.wasSuccessful() or result.skipped:
