@@ -169,24 +169,27 @@
     {
       "number": 14,
       "title": "Team roles, tool and skill orchestration",
+      "reported": true,
+      "implementation": "tested",
+      "acceptance": "partial",
+      "evidence": [
+        "https://github.com/nurislamtagirov444-wq/hydrac/commit/01716e86088b419f23fcc2f4d62cc20e38d3b913",
+        "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51416844871",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/01716e86088b419f23fcc2f4d62cc20e38d3b913/research/Z14_KR.md",
+        "https://github.com/nurislamtagirov444-wq/hydrac/blob/01716e86088b419f23fcc2f4d62cc20e38d3b913/research/Z14_CAPABILITIES.md"
+      ],
+      "remaining": "Pure team policy/tool routing/CLI, exact case grants and durable original-principal hold inputs, 337 named checks and 392 synthetic cases. 1159 exposed tool names, 167 Cloud skills, nine scoped service read probes. D2/D3/D4 received and returned correlated mailbox replies; each reported six native worker returns in follow-up, not independent identity/model attestation. No actual dispatch or atomic shared capacity/budget reservation by planner; D4 advisory transport, strict roster slots not silently expanded. Practical report delivered; acceptance remains partial."
+    },
+    {
+      "number": 15,
+      "title": "Unified audit report and continuity/failover",
       "reported": false,
       "implementation": "in_progress",
       "acceptance": "pending",
       "evidence": [
         "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
       ],
-      "remaining": "Build a unified team command/roles/tool capability and assignment system over existing journal and delivery protocol, preserve prior interfaces, distinguish verified vs planned access and guard scope/conflicts."
-    },
-    {
-      "number": 15,
-      "title": "Unified audit report and continuity/failover",
-      "reported": false,
-      "implementation": "queued",
-      "acceptance": "pending",
-      "evidence": [
-        "https://github.com/nurislamtagirov444-wq/hydrac/blob/b316eef99d57a8cbf415f5c62e12709eaec0c9f7/coordination/task-journal.json"
-      ],
-      "remaining": "Await completion and report of task 14 before initiating implementation."
+      "remaining": "Build continuity using existing RelayStore/Watchdog and compatible transport, exact durable claims, bounded lease/budget and UNKNOWN hold; audit all systems and report. Plan workload D2 40%, D1/D3/D4 20% each, estimates only; no new competing ledger, no quota circumvention. Custom backup channel only when authorized and verified, primary GitHub remains operational."
     },
     {
       "number": 16,
