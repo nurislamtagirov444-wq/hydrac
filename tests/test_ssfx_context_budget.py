@@ -151,6 +151,13 @@ class ContextBudgetTests(unittest.TestCase):
         self.rejected("required_overflow", pack, rows, query="Café",
                       max_bytes=out["packed_bytes"] - 1)
 
+    def test_repeated_delivery_same_record_id_is_idempotent(self):
+        row = rec("replayed", "queue test " + "A" * (65536 - 11))
+        single = pack([row], max_bytes=100000)
+        # 65 duplicate deliveries previously exceeded 4 MiB despite one logical record.
+        self.assertEqual(pack([row] * 65, max_bytes=100000), single)
+        self.assertEqual(single["bytes_saved"], 0)
+
     def test_baseline_counts_serialized_provenance_and_exact_current_revision(self):
         rows = [rec("a", "queue test", provenance=("one", "two")),
                 rec("b", "queue test", provenance=("source-three",)),
