@@ -300,6 +300,203 @@ def check_final_snapshot(driver, snapshot, path, *, label):
             "active_task":active,"reported":reported,"queued":queued,"mock_refresh":True,"local_import":True}
 
 
+
+def wait_refresh_idle(driver):
+    wait_until(lambda: driver.evaluate(
+        "return document.readyState==='complete' && ['owner-refresh','refresh-btn'].every(id=>"
+        "document.getElementById(id) && !document.getElementById(id).disabled)"),
+        seconds=12, message="refresh buttons did not recover")
+
+
+def install_live_fixture(driver, snapshot):
+    # Installed before any page script on every normal navigation. All application fetches
+    # are captured; only the two exact documented read-only endpoints can return data.
+    # Hold the first request until the test has observed the busy state in both views.
+    driver.cdp("Page.addScriptToEvaluateOnNewDocument", {"source": (
+        "(() => {const snap="+json.dumps(snapshot, ensure_ascii=True)+";"
+        "const s=window.__hqLiveFixture={requests:[],hold:true,release:null,fail:false};"
+        "const root='https://api.github.com/repos/nurislamtagirov444-wq/hydrac/commits/ssfx-current';"
+        "const raw='https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/'+snap.source.revision+'/coordination/task-journal.json';"
+        "window.fetch=(u,o={})=>{"
+        "s.requests.push([String(u),o.credentials,o.cache,o.redirect]);"
+        "if((o.method||'GET')!=='GET'||o.credentials!=='omit'||o.cache!=='no-store'||o.redirect!=='error'||(u!==root&&u!==raw))"
+        "return Promise.reject(new Error('unexpected fixture request'));"
+        "const reply=()=>s.fail?new Response('synthetic private diagnostic must not be echoed',{status:503}):"
+        "new Response(JSON.stringify(u===root?{sha:snap.source.revision,commit:{committer:{date:snap.source.observed_at}}}:snap.journal),{status:200});"
+        "if(s.hold&&u===root){s.hold=false;return new Promise(resolve=>{s.release=()=>{s.release=null;resolve(reply());};});}"
+        "return Promise.resolve(reply());};})();")})
+
+
+def refresh_text_geometry(driver, selector):
+    require(driver.evaluate(
+        "const e=document.querySelector(arguments[0]);if(!e||!e.getClientRects().length)return false;"
+        "const r=e.getBoundingClientRect(),s=getComputedStyle(e),range=document.createRange();"
+        "range.selectNodeContents(e);const t=range.getBoundingClientRect();"
+        "return e.innerText.trim()==='Обновить снимок' && s.visibility==='visible' && "
+        "t.width>0 && t.height>0 && t.left>=r.left-1 && t.right<=r.right+1 && "
+        "t.top>=r.top-1 && t.bottom<=r.bottom+1 && r.left>=-1 && r.right<=innerWidth+1;",
+        selector), "refresh button label not explicit or visually clipped: "+selector)
+
+
+def summary_geometry(driver):
+    require(driver.evaluate(
+        "const cards=[...document.querySelectorAll('#summary-grid .card')];"
+        "return cards.length===4 && cards.every(c=>{const l=c.querySelector('.metric-label'),n=c.querySelector('.metric-note');"
+        "if(!l||!n||!l.innerText.trim()||!n.innerText.trim())return false;"
+        "const a=l.getBoundingClientRect(),b=n.getBoundingClientRect(),p=c.getBoundingClientRect();"
+        "return a.height>0&&b.height>0&&b.top-a.bottom>=1&&"
+        "a.left>=p.left-1&&a.right<=p.right+1&&b.left>=p.left-1&&b.right<=p.right+1&&b.bottom<=p.bottom+1;});"
+    ), "KPI label/subtitle concatenation, missing vertical spacing or clipping")
+
+
+def no_horizontal_overflow(driver, label):
+    require(driver.evaluate("return document.documentElement.scrollWidth<=document.documentElement.clientWidth"),
+            label+" horizontal overflow")
+
+
+def live_refresh_smoke(app, canonical, output, browser, driver_binary):
+    reports=sum(t["reported"] for t in canonical["journal"]["tasks"])
+    revision=canonical["source"]["revision"]
+    expected=expected_public_requests(canonical)
+    with browser_session(app, browser, driver_binary) as (driver,url,_downloads):
+        install_live_fixture(driver,canonical)
+        driver.cdp("Network.enable", {})
+        driver.cdp("Network.emulateNetworkConditions",{"offline":False,"latency":0,
+                    "downloadThroughput":-1,"uploadThroughput":-1})
+        driver.cdp("Emulation.setEmulatedMedia",{"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
+        driver.viewport(1440,900)
+        driver.navigate(url)
+
+        def requests():
+            return driver.evaluate("return window.__hqLiveFixture.requests")
+
+        def wait_startup():
+            wait_until(lambda:driver.evaluate("return typeof window.__hqLiveFixture?.release==='function'"),
+                       message="startup did not issue one automatic public refresh")
+            require(requests()==expected[:1],"startup sent unexpected or duplicate requests")
+            require(driver.evaluate("return ['owner-refresh','refresh-btn'].every(id=>document.getElementById(id).disabled)"),
+                    "both owner and technical refresh must be disabled while the startup operation is pending")
+
+        def release_startup():
+            driver.evaluate("window.__hqLiveFixture.release()")
+            wait_success(expected)
+
+        def wait_success(fetches):
+            wait_until(lambda:requests()==fetches and
+                       "Получен публичный снимок" in text(driver,"#owner-notification") and
+                       text(driver,"#source-revision")==revision,
+                       message="public fixture refresh did not show exact current revision")
+            wait_refresh_idle(driver)
+            require("отчёты %d/17"%reports in text(driver,"#owner-source-label")
+                    and "Публичный снимок GitHub · не live" in text(driver,"#owner-source-label"),
+                    "current source/count or non-live label missing")
+            require("Получен публичный снимок" in text(driver,"#notification"),
+                    "refresh success not shared across both views")
+
+        def owner_navigation():
+            before=requests()
+            for selector,heading in (("#owner-completed","Готовые отчёты"),
+                                     ("#owner-problems","Проблемы и ограничения"),
+                                     ("#owner-reports","Отчёты и доказательства"),
+                                     ("#owner-give-task","Дать поручение"),
+                                     ("#owner-active","Что сейчас делается")):
+                driver.click(selector)
+                require(text(driver,"#owner-content h2")==heading
+                        and visible(driver,"#owner-view") and not visible(driver,"#technical-view"),
+                        "owner navigation failed: "+selector)
+                if selector in ("#owner-completed","#owner-reports"):
+                    require(driver.evaluate("return document.querySelectorAll('#owner-content .owner-task-card').length")==reports,
+                            "owner report count changed")
+                if selector=="#owner-give-task" and reports==17:
+                    require(not visible(driver,"#owner-copy"),"all-reported snapshot fabricated command dispatch")
+                no_horizontal_overflow(driver,selector)
+            require(requests()==before,"owner navigation attempted hidden fetch or dispatch")
+
+        def technical_navigation():
+            before=requests()
+            require(visible(driver,"#technical-view") and not visible(driver,"#owner-view"),
+                    "technical navigation not opened")
+            for section in ("tasks","roster","systems","health","commands","overview"):
+                driver.click('.sidebar nav a[href="#'+section+'"]')
+                wait_until(lambda:driver.evaluate("return location.hash==='#'+arguments[0]",section),
+                           message="technical navigation failed: "+section)
+                require(visible(driver,"#"+section),"technical section missing: "+section)
+                no_horizontal_overflow(driver,section)
+            require(requests()==before,"technical navigation attempted hidden fetch or dispatch")
+
+        # Pass 1: actual desktop open; the shared refresh must run once, even if a
+        # synthetic UI event is delivered to either disabled button while in flight.
+        wait_startup()
+        require(visible(driver,"#owner-view"),"owner view not available during refresh")
+        driver.click("#owner-technical")
+        require(visible(driver,"#technical-view"),"technical panel unavailable during refresh")
+        driver.evaluate("for(const id of ['owner-refresh','refresh-btn'])"
+                        "document.getElementById(id).dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        require(requests()==expected[:1],"disabled refresh event bypassed shared in-flight guard")
+        release_startup()
+        refresh_text_geometry(driver,"#refresh-btn")
+        summary_geometry(driver)
+        no_horizontal_overflow(driver,"current technical desktop")
+        driver.evaluate("scrollTo({top:0,left:0,behavior:'instant'})")
+        driver.screenshot(output/"hq-live-technical.png",1440,900)
+        driver.click("#refresh-btn")
+        wait_success(expected*2)
+        technical_navigation()
+        driver.click("#owner-back")
+        owner_navigation()
+        refresh_text_geometry(driver,"#owner-refresh")
+        no_horizontal_overflow(driver,"current owner desktop")
+        driver.evaluate("scrollTo({top:0,left:0,behavior:'instant'})")
+        driver.screenshot(output/"hq-live-desktop.png",1440,900)
+        require(requests()==expected*2,"desktop performed extra refresh or dispatch")
+
+        # Pass 2: real normal reload at phone viewport. The fixture is installed
+        # anew on document creation, so a stale cached bundle cannot fake success.
+        driver.viewport(390,844,mobile=True)
+        driver.command("/refresh","POST",{})
+        wait_startup()
+        require(visible(driver,"#owner-view") and not visible(driver,"#technical-view"),
+                "owner reload default changed")
+        release_startup()
+        refresh_text_geometry(driver,"#owner-refresh")
+        no_horizontal_overflow(driver,"current owner mobile")
+        driver.evaluate("scrollTo({top:0,left:0,behavior:'instant'})")
+        driver.screenshot(output/"hq-live-mobile.png",390,844)
+        driver.click("#owner-refresh")
+        wait_success(expected*2)
+        owner_navigation()
+        driver.click("#owner-technical")
+        refresh_text_geometry(driver,"#refresh-btn")
+        summary_geometry(driver)
+        technical_navigation()
+        driver.click("#owner-back")
+
+        # A controlled 503 must retain the last good revision and both views
+        # must tell the user the refresh failed; neither raw error text nor a
+        # blind second attempt is allowed.
+        driver.evaluate("window.__hqLiveFixture.fail=true")
+        driver.click("#owner-refresh")
+        wait_until(lambda:"Обновление не удалось" in text(driver,"#owner-notification"),
+                   message="public fixture failure not displayed")
+        wait_refresh_idle(driver)
+        require(requests()==expected*2+expected[:1],
+                "failed public refresh made an unexpected request or retry")
+        require("отчёты %d/17"%reports in text(driver,"#owner-source-label") and
+                text(driver,"#source-revision")==revision,
+                "failed refresh replaced last good snapshot")
+        driver.click("#owner-technical")
+        require("Обновление не удалось" in text(driver,"#notification"),
+                "technical failure status missing")
+        require("synthetic private diagnostic" not in text(driver,"#notification") and
+                "synthetic private diagnostic" not in text(driver,"#owner-notification"),
+                "untrusted diagnostic echoed in refresh status")
+        no_horizontal_overflow(driver,"retained technical mobile")
+    return {"canonical_reports":reports,"startup_refresh_passes":2,"manual_refresh_passes":2,
+            "busy_deduplicated":True,"failure_preserved":True,"owner_navigation":True,
+            "technical_navigation":True,"visual_geometry":True,"live_provider_calls":False,
+            "public_fetch_mocked":True}
+
+
 def smoke(app, snapshot_path, output, browser, driver_binary):
     require(os.getuid() != 0 and {name for _, name in socket.if_nameindex()} == {"lo"},
             "browser smoke requires non-root loopback only")
@@ -309,6 +506,7 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
     require([t["number"] for t in generated["journal"]["tasks"]] == list(range(1,18)),
             "journal tasks mismatch")
     canonical, canonical_path = generated, snapshot_path
+    live_result=live_refresh_smoke(app,canonical,output,browser,driver_binary)
     canonical_next = next((t["number"] for t in canonical["journal"]["tasks"] if not t["reported"]), None)
     use_fixture = canonical_next is None or canonical_next >= 17 or canonical["journal"]["tasks"][canonical_next-1]["implementation"]!="in_progress"
     with tempfile.TemporaryDirectory(prefix="ssfx-hq-fixtures-") as fixture_dir, browser_session(app, browser, driver_binary) as (driver, url, downloads):
@@ -322,7 +520,13 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
                 "transition fixture requires active task and later queued row")
         transition_journal=fixture_dir/"transition-journal.json"
         transition_journal.write_text(json.dumps(generated["journal"]),encoding="utf-8")
+        # Legacy offline/transition scenarios intentionally keep the historical bundled source.
+        # Reject startup fetch deterministically; preserve the real fetch for the actual offline test.
+        driver.cdp("Page.addScriptToEvaluateOnNewDocument", {"source":
+            "window.__hqStartupNativeFetch=window.fetch.bind(window);"
+            "window.fetch=()=>Promise.reject(new Error('synthetic startup unavailable'));"})
         driver.navigate(url)
+        wait_refresh_idle(driver)
         driver.cdp("Emulation.setEmulatedMedia", {"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
         driver.viewport(1440, 900)
         wait_until(lambda: visible(driver,"#owner-view") and
@@ -434,6 +638,7 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         require(driver.evaluate("return document.querySelector('#owner-command').value")== "",
                 "owner clear did not empty unsent text")
         driver.command("/refresh","POST",{})
+        wait_refresh_idle(driver)
         wait_until(lambda:visible(driver,"#owner-view") and "З12" in text(driver,"#owner-current-label"),
                    message="reload did not restore pinned owner view")
         driver.click("#owner-technical")
@@ -597,7 +802,6 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
 
         # Always exercise real canonical snapshot separately from the transition fixture.
         # Also test both final-state variants using explicit synthetic rows where absent.
-        driver.evaluate("window.__hqNativeFetch=window.fetch")
         final_matrix=[check_final_snapshot(driver,canonical,canonical_path,label="actual-canonical")]
         final_revision=canonical["source"]["revision"]
         for active,label in ((17,"synthetic-active-17"),(None,"synthetic-all-reported")):
@@ -610,13 +814,13 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
             path.write_text(json.dumps(fixture),encoding="utf-8")
             final_matrix.append(check_final_snapshot(driver,fixture,path,label=label))
             final_revision=fixture["source"]["revision"]
-        driver.evaluate("window.fetch=window.__hqNativeFetch;delete window.__hqNativeFetch")
         # Actual installed service worker must control page before offline reload.
         wait_until(lambda: driver.evaluate("return !!navigator.serviceWorker.controller"),
                    seconds=20, message="service worker did not control app")
         driver.cdp("Network.enable", {})
         driver.cdp("Network.emulateNetworkConditions", {"offline":True,"latency":0,
                     "downloadThroughput":0,"uploadThroughput":0})
+        driver.evaluate("window.fetch=window.__hqStartupNativeFetch")
         driver.click("#refresh-btn")
         wait_until(lambda: "Обновление не удалось" in text(driver, "#notification"),
                    seconds=12, message="offline refresh failed to retain snapshot")
@@ -642,6 +846,7 @@ def smoke(app, snapshot_path, output, browser, driver_binary):
         require(driver.evaluate("return document.documentElement.scrollWidth <= innerWidth"),
                 "mobile horizontal overflow")
 
+    print("LIVE01_HQ_BROWSER " + json.dumps(live_result, sort_keys=True))
     print("Z12_HQ_BROWSER " + json.dumps({"tasks":17,"reports":11,"active_task":12,
           "queued":5,"planned_slots":17,"desktop":[1440,900],"mobile":[390,844],
           "owner_simple_default":True,"owner_summary_routing":True,"owner_manual_copy_only":True,
