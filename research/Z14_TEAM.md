@@ -14,7 +14,7 @@
 | Observer | Records evidence/checks and reports blockers | No launch, dispatch, retry or role promotion |
 | Candidate | Await authenticated enrollment and explicit assignment | No operational authority |
 
-The planned D1/D2/D3 slots remain 7+5+5=17, not a measured number of active workers. D4 is a candidate outside that count. D3/D4 GitHub owner enrollment requires an authenticated channel/principal and exact authorized ACK; a shared login, self-reported role or connector access is insufficient. Report planned, reported, observed artifact, independently verified execution separately. Do not equate any claimed model/mode with attested runtime.
+The planned D1/D2/D3 slots remain 7+5+5=17, not a measured number of active workers. D4 is a candidate outside that count. D3 and D4 have exact public mailbox ACKs ([D3](https://github.com/nurislamtagirov444-wq/hydrac/pull/2#issuecomment-8005285482), [D4](https://github.com/nurislamtagirov444-wq/hydrac/pull/9#issuecomment-8005324148)); these establish correlated responses, not independent identity, automatic wake, runtime or permission. Separate wake probes remain pending in this design review. A shared login, self-reported role or connector access is insufficient; D4 remains outside strict roster execution. Report planned, reported, observed artifact, independently verified execution separately. Do not equate any claimed model/mode with attested runtime.
 
 ## One task authority and bounded assignment
 
@@ -38,6 +38,8 @@ The planned D1/D2/D3 slots remain 7+5+5=17, not a measured number of active work
 | GitLab/Library backup | Existing authorized connector if specifically useful | Confirm destination/audience and only permitted artifacts; no duplicate public copies |
 | Plugin/skill improvement | Existing private plugin update flow when needed, scoped version/readback | No new install, scopes, referral flow or credentials merely to use more tools |
 | Model execution | Existing approved documented route only | Cost/budget and exact selection/authorization known; no account-to-key conversion or unsupported bypass |
+
+The [scoped capability inventory](https://github.com/nurislamtagirov444-wq/hydrac/blob/f39d5b9e8e9fb30a6c8ab331ebb9554b896b2458/research/Z14_CAPABILITIES.md) recorded 1,159 exposed names in 52 groups and 167 Cloud skills, plus nine bounded service-read probes. Catalog counts do not equal working integrations; read evidence is not write authorization or a proof of separate account access.
 
 At runtime discover actual tools and read only relevant contracts. Record the observed source, version/revision, action permission, freshness and outcome. This table is a decision aid; it does not assert every connector in every account is accessible. Choose existing evidence or the cheapest sufficient authorized route. No tool use for its own sake, unrelated affiliate workflow, quota rotation, new paid installation or cloud PC. Distinguish estimated bytes, provider token telemetry and monetary cost; unknown price or quota is not zero, and no paid action without approval.
 
