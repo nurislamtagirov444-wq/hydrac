@@ -129,7 +129,7 @@ class Bridge:
         try:
             result=self.sender(*route,prompt) if self.mode=='live' else 'DEMO: no account contacted.'
             if isinstance(result,dict):
-                receipt={k:result[k] for k in ('requested_model','requested_effort','reported_model','reported_effort','reported_model_version','model_match','effort_match','effort_attested','model_version_comparison','verification_policy','outcome') if k in result}
+                receipt={k:result[k] for k in ('requested_model','requested_effort','reported_model','reported_effort','reported_model_version','model_match','effort_match','effort_attested','model_version_comparison','verification_policy','outcome','sse_coherent') if k in result}
                 text=result.get('text')
             else:
                 receipt={};text=result
@@ -142,6 +142,7 @@ class Bridge:
 def live_status(route,text,receipt):
     if not isinstance(text,str) or not text.strip() or not isinstance(receipt,dict):return 'outcome_unknown'
     if receipt.get('outcome')=='refused':return 'refused'
+    if 'outcome' in receipt and receipt['outcome']!='completed':return 'outcome_unknown'
     provider,_,model,effort=route
     if receipt.get('requested_model') not in (None, model):return 'completed_mismatch'
     requested_effort=None if effort=='default' else effort
@@ -155,7 +156,8 @@ def live_status(route,text,receipt):
                     (receipt.get('model_version_comparison')=='exact' if provider=='gemini' else receipt.get('model_match') is True))
     effort_verified=requested_effort is None or (receipt.get('effort_attested') is True and receipt.get('reported_effort')==requested_effort
                                                 and receipt.get('requested_effort')==requested_effort and receipt.get('effort_match') is True)
-    return 'done' if model_verified and effort_verified else 'completed_unverified'
+    coherent=(provider!='chatgpt' or (receipt.get('outcome')=='completed' and receipt.get('sse_coherent') is True))
+    return 'done' if model_verified and effort_verified and coherent else 'completed_unverified'
 
 
 class DeadlineReader(io.RawIOBase):
