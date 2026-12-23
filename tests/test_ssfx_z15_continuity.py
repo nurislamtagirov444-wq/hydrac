@@ -27,8 +27,9 @@ def digest(s):
     return sha256(s.encode()).hexdigest()
 
 
-def job(i, *, path=None, budget=3):
-    tid, worker, reviewer = f"Z1-job{i}", f"D1-0{i}", f"D2-0{i}"
+def job(i, *, path=None, budget=3, slot=None):
+    slot = i if slot is None else slot
+    tid, worker, reviewer = f"Z1-job{i}", f"D1-0{slot}", f"D2-0{slot}"
     route = dict(provider="offline", account_alias="fixture", model="fixture-model", effort="low",
                  catalog_rev="r1", current_catalog_rev="r1", tool_grants=[])
     compiled = compile_task(dict(v=1, id=tid, role="worker", goal="Review fixture", input_refs=[],
@@ -38,7 +39,7 @@ def job(i, *, path=None, budget=3):
     intent = dict(owner_task=1, recipient=worker, task_id=tid, spec_rev=compiled["spec_rev"],
         source_sha=BASE, provider="offline", account_alias="fixture", account_revision="a1",
         model="fixture-model", effort="low", catalog_rev="r1", transport="fixture",
-        host_id=f"w{i}", tab_id=None, chat_id=None, payload_sha256=sha256(payload).hexdigest(),
+        host_id=f"w{slot}", tab_id=None, chat_id=None, payload_sha256=sha256(payload).hexdigest(),
         nonce_sha256=digest(f"nonce-{i}"), operation_id=f"op-{i}")
 
     def auth(role, principal):
@@ -47,11 +48,11 @@ def job(i, *, path=None, budget=3):
     paths = [path or f"ssfx/unit{i}"]
     plan = plan_assignment(dict(owner_task=1, task_id=tid, base_sha=BASE, paths=paths,
         dependencies=[], budget=budget, required_capabilities=["read_refs"]), JOURNAL,
-        authority={worker: auth("worker", f"w{i}"), reviewer: auth("reviewer", f"r{i}")},
+        authority={worker: auth("worker", f"w{slot}"), reviewer: auth("reviewer", f"r{slot}")},
         active_assignments=[], completed_dependencies=[], expected_base=BASE, approved_paths=paths)
     assert plan["status"] == "planned"
     options = dict(trusted_source=COORD, compiled=compiled, payload_bytes=payload, plan=plan,
-        authority_revision=digest("authority-1"), worker_principal=f"w{i}", reviewer_principal=f"r{i}",
+        authority_revision=digest("authority-1"), worker_principal=f"w{slot}", reviewer_principal=f"r{slot}",
         lease_id=digest(f"lease-{i}"))
     return intent, options
 
@@ -86,6 +87,14 @@ class ContinuityTests(unittest.TestCase):
 
     def state(self, j, now=12):
         return self.store.continuity_state(j[0]["operation_id"], now=now)
+
+    def outcome(self, j, status):
+        # Synthetic independent-host observation fixture, never a live attestation.
+        intent = validate_intent(j[0], JOURNAL)
+        receipt = dict(intent_sha256=intent.sha256, operation_id=intent.operation_id,
+            source=intent.host_id, outcome=status, evidence_sha256=digest(status))
+        return self.store.record_delivery_receipt(intent, receipt, trusted_source=intent.host_id,
+            observed_binding=intent.binding, observed_context=intent.context_binding)
 
     def rejects(self, code, fn, *args, **kwargs):
         with self.assertRaises(InvalidEvent) as ctx:
@@ -229,6 +238,83 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(outcomes.count("denied"), 1)
         self.assertEqual(state["state"], "unknown" if "arm" in outcomes else "released")
         self.assertIs(state["retry_allowed"], False)
+
+    def test_observed_delivery_is_not_completion_and_holds_resources(self):
+        j = job(1, path="src/Lib")
+        self.reserve(j, capacity_limit=1)
+        self.arm(j)
+        self.assertTrue(self.outcome(j, "observed"))
+        self.reopen()
+        projection = self.state(j, now=99)
+        self.assertEqual((projection["state"], projection["reason"]), ("observed", "strict_observation"))
+        self.assertIs(projection["holds_resources"], True)
+        self.assertIs(projection["retry_allowed"], False)
+        self.assertIs(projection["attempt_consumed"], True)
+        self.assertEqual(self.store.delivery_state(j[0]["operation_id"]), "observed")
+        for reason in ("cancelled", "revoked", "expired", "definitive_non_execution"):
+            with self.subTest(reason=reason):
+                self.rejects("continuity_hold_unknown", self.release, j, reason, now=99)
+        for code, k in (
+            ("continuity_path_conflict", job(2, path="SRC/lib/item")),
+            ("continuity_principal_busy", job(3, slot=1)),
+            ("continuity_capacity_exceeded", job(2)),
+        ):
+            with self.subTest(code=code):
+                self.rejects(code, self.reserve, k, capacity_limit=1, now=99, expires_at=110)
+                self.assertIsNone(self.state(k, now=99))
+                self.assertIsNone(self.store.delivery_state(k[0]["operation_id"]))
+        with self.assertRaises(ValueError):
+            self.arm(j, now=99)
+        self.assertIs(self.state(j, now=99)["holds_resources"], True)
+
+    def test_transport_delivery_ack_keeps_outcome_unknown(self):
+        j = job(1)
+        self.reserve(j)
+        self.arm(j)
+        self.assertTrue(self.outcome(j, "delivered"))
+        self.assertFalse(self.outcome(j, "delivered"))
+        self.reopen()
+        projection = self.state(j, now=99)
+        self.assertEqual((projection["state"], projection["reason"]), ("unknown", "armed_outcome_unknown"))
+        self.assertEqual(self.store.delivery_state(j[0]["operation_id"]), "unknown")
+        self.assertIs(projection["holds_resources"], True)
+        self.assertIs(projection["retry_allowed"], False)
+        self.rejects("continuity_hold_unknown", self.release, j, "cancelled", now=99)
+        self.rejects("continuity_path_conflict", self.reserve, job(2, path="ssfx/unit1/item"),
+            now=99, expires_at=110)
+        self.assertTrue(self.outcome(j, "observed"))
+        self.assertIs(self.state(j, now=99)["holds_resources"], True)
+
+    def test_continuity_first_blocks_legacy_receipts_until_arm(self):
+        j = job(1)
+        self.reserve(j)
+        self.assertFalse(self.store.claim_delivery(j[0], JOURNAL, trusted_source=COORD))
+        for status in ("delivered", "observed", "unknown", "definitive_non_execution"):
+            with self.subTest(status=status):
+                self.rejects("continuity_not_armed", self.outcome, j, status)
+                self.assertEqual(self.store.delivery_state(j[0]["operation_id"]), "claimed")
+                self.assertEqual(self.state(j)["state"], "reserved")
+        self.assertTrue(self.arm(j))
+        self.assertTrue(self.outcome(j, "delivered"))
+        self.assertEqual(self.state(j)["state"], "unknown")
+
+    def test_definitive_nonexecution_releases_holds_not_charged_budget(self):
+        j = job(1)
+        self.reserve(j, budget_limit=5, capacity_limit=1)
+        self.arm(j)
+        self.assertTrue(self.outcome(j, "definitive_non_execution"))
+        self.assertTrue(self.state(j)["holds_resources"])
+        self.assertTrue(self.release(j, "definitive_non_execution"))
+        self.assertIs(self.state(j, now=22)["holds_resources"], False)
+        self.reopen()
+        # Same path and a full capacity slot are local resources released;
+        # spent budget cannot be refunded by a delivery-level receipt.
+        k = job(2, path="SSFX/unit1")
+        self.rejects("continuity_budget_exceeded", self.reserve, k, budget_limit=5,
+            capacity_limit=1, now=22, expires_at=40)
+        self.assertIsNone(self.state(k, now=22))
+        self.assertTrue(self.reserve(job(2, path="SSFX/unit1", budget=2), budget_limit=5,
+            capacity_limit=1, now=22, expires_at=40))
 
     def test_one_shot_arm_is_atomic(self):
         j = job(1)
