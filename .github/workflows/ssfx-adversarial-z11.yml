@@ -61,7 +61,7 @@ jobs:
           test_account_auth test_account_chat test_agentdesk test_distribution test_gemini_account
           test_git_v2 test_mobile_bridge test_mobile_inventory test_patch_recovery_v2 test_process_v2
           test_provider_contract test_queue_v2 test_ss_coordination test_ssfx_batch test_ssfx_relay
-          test_ssfx_relay_kr test_ssfx_task_protocol test_ssfx_journal
+          test_ssfx_relay_kr test_ssfx_task_protocol test_ssfx_journal test_ssfx_task_journal
           test_ssfx_z6_relay_context test_ssfx_z6_protocol test_ssfx_audit_truth
           test_ssfx_google_plan test_ssfx_google_queue test_ssfx_google_truth test_ssfx_google_provider
           test_ssfx_google_ui_queue test_ssfx_google_ui_receipt test_ssfx_watchdog
