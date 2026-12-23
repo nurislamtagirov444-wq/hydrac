@@ -1,0 +1,133 @@
+"""Pure Studio UI-observation evidence; no I/O, dispatch, or attestation.
+
+A trusted operator reports selectors and the response nonce from the visible UI.
+Callers must reserve the real request and bind both digests before any submission.
+This module cannot verify the operator's assertions, provider response metadata,
+billing, request uniqueness, or durable lease state. Persist/finalize externally;
+a repeated call here is not a new authorization or a replay mechanism.
+"""
+from dataclasses import dataclass, field
+import hashlib
+import hmac
+import re
+
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\Z", re.ASCII)
+_SHA256 = re.compile(r"[a-f0-9]{64}\Z", re.ASCII)
+_NONCE = re.compile(r"[a-f0-9]{32}\Z", re.ASCII)
+_MODEL = "gemini-4-neon"
+_OBSERVED_LABELS = {"High": "high", "Extra High": "xhigh"}
+
+
+def _need(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+@dataclass(frozen=True)
+class UIConfigObservation:
+    request_id: str
+    source: str
+    requested_model: str
+    requested_effort: str
+    observed_model: str
+    observed_effort_label: str
+    no_api_key_selected: bool
+    expected_nonce_sha256: str
+    payload_sha256: str
+    policy: str
+    ui_observation_authorized: bool
+
+    def __post_init__(self):
+        _need(type(self.request_id) is str and _ID.fullmatch(self.request_id),
+              "invalid_request_id")
+        _need(type(self.policy) is str and self.policy == "ui_observed"
+              and self.ui_observation_authorized is True,
+              "explicit_ui_observation_authorization_required")
+        _need(type(self.source) is str and self.source == "studio_ui",
+              "unsupported_ui_source")
+        _need(type(self.requested_model) is str and self.requested_model == _MODEL
+              and type(self.observed_model) is str
+              and self.observed_model == self.requested_model,
+              "model_selection_mismatch")
+        _need(type(self.requested_effort) is str
+              and self.requested_effort in ("high", "xhigh")
+              and type(self.observed_effort_label) is str
+              and _OBSERVED_LABELS.get(self.observed_effort_label) == self.requested_effort,
+              "effort_selection_mismatch")
+        _need(self.no_api_key_selected is True, "no_key_selection_not_observed")
+        _need(type(self.expected_nonce_sha256) is str
+              and _SHA256.fullmatch(self.expected_nonce_sha256), "invalid_nonce_digest")
+        _need(type(self.payload_sha256) is str
+              and _SHA256.fullmatch(self.payload_sha256), "invalid_payload_digest")
+
+    @property
+    def observed_effort(self):
+        return _OBSERVED_LABELS[self.observed_effort_label]
+
+
+def validate_ui_preflight(*, request_id, source, requested_model, requested_effort,
+                          observed_model, observed_effort_label, no_api_key_selected,
+                          expected_nonce_sha256, payload_sha256, policy="strict_attested",
+                          ui_observation_authorized=False):
+    """Validate all UI selection facts, without granting dispatch permission.
+
+    The expected nonce is an opaque 128-bit hexadecimal value chosen for one
+    request outside this module; store only its SHA-256 digest. The payload
+    digest must come from the exact submitted text including that unique nonce.
+    The host must enforce uniqueness and reserve the digest before submitting.
+    """
+    return UIConfigObservation(
+        request_id, source, requested_model, requested_effort, observed_model,
+        observed_effort_label, no_api_key_selected, expected_nonce_sha256,
+        payload_sha256, policy, ui_observation_authorized,
+    )
+
+
+@dataclass(frozen=True)
+class UIObservationReceipt:
+    config: UIConfigObservation
+    state: str
+    reason: str
+    response_present: bool | None
+    nonce_match: bool | None
+    evidence_kind: str = field(default="ui_observed", init=False)
+    runtime_model: str | None = field(default=None, init=False)
+    runtime_effort: str | None = field(default=None, init=False)
+    model_identity_attested: bool = field(default=False, init=False)
+    applied_effort_verified: bool = field(default=False, init=False)
+    additional_cost_verified: bool = field(default=False, init=False)
+    verified_live: bool = field(default=False, init=False)
+    retry_allowed: bool = field(default=False, init=False)
+
+
+def inspect_ui_observation(config, *, outcome, response_present, observed_nonce=None):
+    """Classify a literal operator observation; never infer provider facts.
+
+    observed_nonce must be copied from the response, not echoed from the
+    request by the caller. Neither nonce nor response contents are persisted.
+    An absent/mismatched nonce or uncertain outcome remains unknown, even if
+    the provider may have processed the request. No automatic replay.
+    """
+    _need(type(config) is UIConfigObservation, "validated_ui_config_required")
+
+    def unknown(reason, present=None, matched=None):
+        return UIObservationReceipt(config, "unknown", reason, present, matched)
+
+    if type(outcome) is not str or outcome != "received":
+        return unknown("submission_outcome_unknown")
+    if type(response_present) is not bool:
+        return unknown("invalid_response_observation")
+    if not response_present:
+        return unknown("response_missing", False)
+    matched = (
+        type(observed_nonce) is str
+        and bool(_NONCE.fullmatch(observed_nonce))
+        and hmac.compare_digest(
+            hashlib.sha256(observed_nonce.encode("ascii")).hexdigest(),
+            config.expected_nonce_sha256,
+        )
+    )
+    if not matched:
+        return unknown("nonce_mismatch", True, False)
+    return UIObservationReceipt(config, "received_ui_observed",
+                                "ui_response_observed", True, True)
