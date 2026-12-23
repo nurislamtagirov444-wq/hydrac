@@ -7,7 +7,7 @@ sources=['agentdesk/'+n+'.py' for n in modules]
 out=root/'release';out.mkdir(exist_ok=True)
 def put(z,path,data):
     inf=zipfile.ZipInfo(path,(2025,1,1,0,0,0));inf.external_attr=(stat.S_IFREG|0o644)<<16;inf.compress_type=zipfile.ZIP_DEFLATED;z.writestr(inf,data)
-for name,files in [('agentdesk.pyz',sources),('agentdesk-source.zip',sources+['build.py','tests/test_agentdesk.py','README.md','TESTING.md','.github/workflows/ci.yml'])]:
+for name,files in [('agentdesk.pyz',sources),('agentdesk-source.zip',sources+['build.py','tests/test_agentdesk.py','tests/test_queue_v2.py','tests/test_provider_contract.py','tests/test_patch_recovery_v2.py','tests/test_git_v2.py','tests/test_process_v2.py','tests/test_distribution.py','README.md','TESTING.md','.github/workflows/ci.yml'])]:
     with zipfile.ZipFile(out/name,'w') as z:
         if name.endswith('.pyz'):put(z,'__main__.py',b'from agentdesk.cli import main\nraise SystemExit(main())\n')
         for f in files:put(z,f,(root/f).read_bytes())
