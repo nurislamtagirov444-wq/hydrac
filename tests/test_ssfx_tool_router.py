@@ -70,6 +70,19 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(self.plan({**r,"budget_units":4},[c],a)["reason"],"assignment_mismatch")
         self.assertEqual(self.plan(r,[c],{**a,"required_capabilities":[]})["reason"],"assignment_mismatch")
 
+    def test_full_plan_path_bounds_keep_narrow_exact_case_route(self):
+        r,c,a=fixture()
+        for n in (16,17,32):
+            paths=["ssfx/router.py"]+["work/file-%d.py"%i for i in range(n-1)]
+            with self.subTest(path_count=n):
+                self.assertEqual(self.plan(r,[c],{**a,"paths":paths})["status"],"planned")
+                self.assertEqual(self.plan(r,[c],{**a,"paths":["SSFX/router.py"]+paths[1:]})["reason"],
+                                 "assignment_mismatch")
+        self.assertEqual(self.plan(r,[c],{**a,"paths":["ssfx/router.py"]+
+                         ["work/file-%d.py"%i for i in range(32)]})["reason"],"assignment_mismatch")
+        with self.assertRaises(RouterError):
+            self.plan({**r,"paths":["ssfx/file-%d.py"%i for i in range(17)]},[c],a)
+
     def test_malformed_and_duplicate_reject(self):
         r,c,a=fixture()
         for changes in ({"cost_units":True},{"actions":[[]]},{"expires_at":False}):
