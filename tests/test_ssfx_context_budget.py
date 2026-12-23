@@ -79,6 +79,25 @@ class ContextBudgetTests(unittest.TestCase):
         other_same_id = rec("visible", "private alternate", scope=("other",))
         self.assertEqual(pack([visible]), pack([visible, other_same_id]))
 
+    def test_recipient_binding_without_disclosing_other_scope_members(self):
+        pin = rec("pin", "Never authorize payment", kind="constraint", authority="owner",
+                  scope=("reader", "private-peer"))
+        own = rec("own", "queue test", scope=("reader",))
+        out = pack([pin, own], required_ids=("pin",))
+        self.assertEqual(json.loads(out["prompt"])["recipient"], "reader")
+        self.assertNotIn("private-peer", repr(out))
+        peer = pack([pin, own], recipient="private-peer", required_ids=("pin",))
+        self.assertEqual(json.loads(peer["prompt"])["recipient"], "private-peer")
+        self.assertEqual(peer["selected_ids"], ["pin"])
+        self.assertNotIn("own", [x["id"] for x in peer["omitted"]])
+        self.rejected("required_unavailable", pack, [pin], recipient="other",
+                      required_ids=("pin",))
+        stale = rec("must-current", "NO SEND", revision="v0", kind="constraint",
+                    authority="owner")
+        self.rejected("required_unavailable", pack, [stale],
+                      required_ids=("must-current",),
+                      current_revisions={"must-current": "v1"})
+
     def test_exact_dedup_preserves_per_record_provenance_no_semantic_merge(self):
         rows = [rec("a", "queue test exact", provenance=("one",)),
                 rec("b", "queue test exact", provenance=("two",)),
@@ -141,7 +160,7 @@ class ContextBudgetTests(unittest.TestCase):
                    "content": r.content, "origins": [{"id": r.record_id,
                                                         "provenance": list(r.provenance)}],
                    "depends_on": list(r.depends_on)} for r in rows[:2]]
-        expected = len(json.dumps({"query": "queue test", "records": single},
+        expected = len(json.dumps({"recipient": "reader", "query": "queue test", "records": single},
                                   ensure_ascii=False, sort_keys=True,
                                   separators=(",", ":"), allow_nan=False).encode("utf-8"))
         self.assertEqual(out["baseline_bytes"], expected)
