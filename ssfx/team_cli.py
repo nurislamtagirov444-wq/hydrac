@@ -85,11 +85,17 @@ def evaluate(command, journal, manifest, request=None):
     route_request = _shape(q["route"], ROUTE_FIELDS)
     # Reject mismatched intent before invoking either planning stage.
     _need(all(assignment_request[k] == route_request[k] for k in ("owner_task","task_id","base_sha")))
+    _need(type(assignment_request["required_capabilities"]) is list
+          and route_request["capability"] in assignment_request["required_capabilities"]
+          and type(assignment_request["budget"]) is int
+          and type(route_request["budget_units"]) is int
+          and 0 <= route_request["budget_units"] <= assignment_request["budget"])
     assignment = plan_assignment(assignment_request,journal,authority=m["authority"],
                      active_assignments=m["active_assignments"],completed_dependencies=m["completed_dependencies"],
                      expected_base=m["expected_base"],approved_paths=m["approved_paths"])
     route = None
     if assignment["status"] == "planned":
+        _need(route_request["worker"] == assignment["worker"])
         route = route_tool(route_request,m["candidates"],trusted_now=m["trusted_now"],assignment=assignment)
     status = "planned" if route is not None and route["status"] == "planned" else "blocked"
     out.update(status=status,assignment=assignment,route=route)
