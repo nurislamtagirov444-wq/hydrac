@@ -5,6 +5,13 @@ import json
 from pathlib import Path
 import sys
 
+# Keep both the documented module entry point and the previous direct-script
+# entry point. The shared decoder imports only standard-library modules.
+if __package__:
+    from .coordination_round import parse_document
+else:
+    from coordination_round import parse_document
+
 REPORT_STATES = {"delivered", "documented", "tested", "blocked", "cancelled"}
 PENDING_STATES = {"queued", "in_progress"}
 
@@ -43,7 +50,7 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:
         raise SystemExit("usage: python -m ssfx.task_journal coordination/task-journal.json")
-    journal = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+    journal = parse_document(Path(args[0]).read_text(encoding="utf-8"))
     print(json.dumps({"next_unreported": validate(journal), "launches_agents": False}, ensure_ascii=False))
 if __name__ == "__main__":
     main()
