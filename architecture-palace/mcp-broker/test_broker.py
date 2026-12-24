@@ -145,7 +145,7 @@ class BrokerTests(unittest.TestCase):
         worker.close.assert_called_once()
 
     def test_close_failures_do_not_prevent_other_cleanup(self):
-        for target in ("rx", "tx", "worker"):
+        for target in ("rx", "tx", "handoff-close", "worker"):
             with self.subTest(target=target):
                 rx, tx, worker = self._stub_exchange()
                 err = OSError("private-cleanup-detail")
@@ -154,6 +154,9 @@ class BrokerTests(unittest.TestCase):
                 elif target == "tx":
                     # First close hands the pipe to the child; final close fails.
                     tx.close.side_effect = [None, err]
+                elif target == "handoff-close":
+                    # Even failure at the first (handoff) close is quarantined.
+                    tx.close.side_effect = [err, None]
                 else:
                     worker.close.side_effect = err
                 self._assert_cleanup_poison(rx, tx, worker)
