@@ -1,0 +1,33 @@
+{
+  "profiles": [
+    {
+      "id": "fixture-a",
+      "provider": "fixture",
+      "auth": "fixture",
+      "credential_ref": "none",
+      "model": "fixture",
+      "effort": "none",
+      "servers": {
+        "catalog": [
+          "read"
+        ],
+        "build": [
+          "inspect"
+        ]
+      }
+    },
+    {
+      "id": "fixture-b",
+      "provider": "fixture",
+      "auth": "fixture",
+      "credential_ref": "none",
+      "model": "fixture",
+      "effort": "none",
+      "servers": {
+        "catalog": [
+          "read"
+        ]
+      }
+    }
+  ]
+}
