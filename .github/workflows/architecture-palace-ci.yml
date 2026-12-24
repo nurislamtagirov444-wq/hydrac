@@ -3,9 +3,7 @@ on:
   push:
     branches: [architecture-palace-20261225]
     paths:
-      - 'architecture-palace/profile-cli/**'
-      - 'architecture-palace/native-devkit/**'
-      - 'architecture-palace/docs-site/**'
+      - 'architecture-palace/**'
       - '.github/workflows/architecture-palace-ci.yml'
 permissions:
   contents: read
@@ -43,3 +41,37 @@ jobs:
         shell: bash
         working-directory: source/architecture-palace/docs-site
         run: node test-docs.cjs
+      - name: Fetch pinned synthetic Relay dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init relay-src
+          git -C relay-src remote add origin https://github.com/nurislamtagirov444-wq/hydrac.git
+          git -C relay-src fetch --depth=1 origin 9a1bf6aa1ee90c5205038c740fab435abc6b9288
+          git -C relay-src checkout --detach FETCH_HEAD
+          test "$(git -C relay-src rev-parse HEAD)" = "9a1bf6aa1ee90c5205038c740fab435abc6b9288"
+          test -z "$(git -C relay-src status --porcelain --untracked-files=all)"
+      - name: Verify MCP broker
+        shell: bash
+        working-directory: source/architecture-palace/mcp-broker
+        run: |
+          python -B -m unittest -v test_broker
+          python -B broker.py
+      - name: Verify OpenCode offline adapter
+        shell: bash
+        working-directory: source/architecture-palace/opencode-adapter
+        run: python -B -m unittest -v test_adapter
+      - name: Verify GitHub fixture broker
+        shell: bash
+        working-directory: source
+        run: python -B -m unittest discover -s architecture-palace/github-broker -p 'test_*.py' -v
+      - name: Verify skill quarantine
+        shell: bash
+        working-directory: source
+        run: |
+          python -B architecture-palace/skills-guard/skill_guard.py audit
+          python -B -m unittest discover -s architecture-palace/skills-guard -p 'test_*.py' -v
+      - name: Verify read-only Relay adapter with pinned fixture
+        shell: bash
+        working-directory: source
+        run: python -B -c 'import os, subprocess, sys; env = dict(os.environ, PYTHONPATH=os.path.abspath("../relay-src")); sys.exit(subprocess.call([sys.executable, "-B", "-m", "unittest", "discover", "-s", "architecture-palace/relay-adapter", "-p", "test_*.py", "-v"], env=env))'
