@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "round": "RELAY04",
+  "coordinator": "D1",
+  "source_base": "985602d094458030bcea4cfdfaba67185bd263f8",
+  "owner_goal": "Verify a genuinely supported fast cross-Dot connection using already connected tools, without provisioning or extra cost. Distinct participant checks are independent because account entitlement differs.",
+  "prior_round": "D2/D3/D4 RELAY03 result received; G1 now supervisor, G2–G5 RELAY02 pending; no duplicate assignments.",
+  "assignments": [
+    {
+      "assignee": "D2",
+      "inbox_pr": 3,
+      "event": "a-D2-RELAY04-20261224-1037",
+      "challenge": "D2-RELAY04-1037",
+      "base": "985602d094458030bcea4cfdfaba67185bd263f8",
+      "branch": null,
+      "owned_paths": [],
+      "mode": "read_only",
+      "scope": "From your own already-authorized connector environment, verify whether Vercel Boards tools are available (list_teams, list_boards/list_board_tasks or equivalent) and whether the user's existing General board, synthetic channel multibrain/pilot, safe result label ACK SAFE_SYNTHETIC_01 are readable. Use only harmless read-only calls on the relevant existing project; if connector absent/unavailable, report BLOCKED. Do not list unrelated projects or private task data, disclose IDs/names/tokens, create profiles/messages/tasks, change permission/account/plan, install, sign in, deploy or spend. Report tool availability, whether exact synthetic result was visible, independent account scope known/unknown, and timestamp. Optional: if actual connected read-only Linear/Slack alternative exists for same project, state supported capability only, no changes."
+    },
+    {
+      "assignee": "D3",
+      "inbox_pr": 2,
+      "event": "a-D3-RELAY04-20261224-1037",
+      "challenge": "D3-RELAY04-1037",
+      "base": "985602d094458030bcea4cfdfaba67185bd263f8",
+      "branch": null,
+      "owned_paths": [],
+      "mode": "read_only",
+      "scope": "From your own already-authorized connector environment, verify whether Vercel Boards tools are available (list_teams, list_boards/list_board_tasks or equivalent) and whether the user's existing General board, synthetic channel multibrain/pilot, safe result label ACK SAFE_SYNTHETIC_01 are readable. Use only harmless read-only calls on the relevant existing project; if connector absent/unavailable, report BLOCKED. Do not list unrelated projects or private task data, disclose IDs/names/tokens, create profiles/messages/tasks, change permission/account/plan, install, sign in, deploy or spend. Report tool availability, whether exact synthetic result was visible, independent account scope known/unknown, and timestamp. Optional: if actual connected read-only Linear/Slack alternative exists for same project, state supported capability only, no changes."
+    },
+    {
+      "assignee": "D4",
+      "inbox_pr": 9,
+      "event": "a-D4-RELAY04-20261224-1037",
+      "challenge": "D4-RELAY04-1037",
+      "base": "985602d094458030bcea4cfdfaba67185bd263f8",
+      "branch": null,
+      "owned_paths": [],
+      "mode": "read_only",
+      "scope": "From your own already-authorized connector environment, verify whether Vercel Boards tools are available (list_teams, list_boards/list_board_tasks or equivalent) and whether the user's existing General board, synthetic channel multibrain/pilot, safe result label ACK SAFE_SYNTHETIC_01 are readable. Use only harmless read-only calls on the relevant existing project; if connector absent/unavailable, report BLOCKED. Do not list unrelated projects or private task data, disclose IDs/names/tokens, create profiles/messages/tasks, change permission/account/plan, install, sign in, deploy or spend. Report tool availability, whether exact synthetic result was visible, independent account scope known/unknown, and timestamp. Optional: if actual connected read-only Linear/Slack alternative exists for same project, state supported capability only, no changes."
+    }
+  ],
+  "acceptance": "Reply PR4 exact event/challenge/source with read-only capability and evidence. No claim independent principal or automatic wake without proof. Public comments only sanitized yes/no and safe synthetic labels. No new external action/dispatch yet."
+}
