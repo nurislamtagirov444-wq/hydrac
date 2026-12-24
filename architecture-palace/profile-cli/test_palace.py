@@ -1,4 +1,4 @@
-import json, tempfile, subprocess, sys, unittest, sqlite3
+import json, tempfile, subprocess, sys, unittest, sqlite3, os
 from pathlib import Path
 from contextlib import closing
 PROGRAM=Path(__file__).with_name("palace.py")
@@ -11,10 +11,13 @@ class CLI(unittest.TestCase):
         self.write()
     def tearDown(self): self.tmp.cleanup()
     def write(self): self.config.write_text(json.dumps(self.data),encoding="utf-8")
-    def cli(self,*args,ok=True):
-        p=subprocess.run([sys.executable,str(PROGRAM),"--config",str(self.config),"--state",str(self.root/"state.sqlite3"),*args],capture_output=True,text=True,timeout=10)
+    def cli(self,*args,ok=True,state=None):
+        db = state if state is not None else self.root/"state.sqlite3"
+        p=subprocess.run([sys.executable,str(PROGRAM),"--config",str(self.config),"--state",str(db),*args],capture_output=True,text=True,timeout=10)
         if ok: self.assertEqual(p.returncode,0,p.stderr)
-        else: self.assertNotEqual(p.returncode,0,p.stdout)
+        else:
+            self.assertNotEqual(p.returncode,0,p.stdout)
+            self.assertFalse(p.stdout)
         return json.loads(p.stdout) if ok else p.stderr
     def test_select_roundtrip(self):
         a=self.cli("select","a")
@@ -29,6 +32,9 @@ class CLI(unittest.TestCase):
         self.assertEqual(self.cli("status")["id"],"a")
     def test_no_selection(self):
         self.assertIsNone(self.cli("status"))
+        self.assertFalse((self.root/"state.sqlite3").exists())
+        self.assertFalse(self.cli("check","catalog","read")["allowed"])
+        self.assertFalse((self.root/"state.sqlite3").exists())
     def test_grant_namespaced(self):
         self.cli("select","a")
         self.assertTrue(self.cli("check","build","inspect")["allowed"])
@@ -92,12 +98,74 @@ class CLI(unittest.TestCase):
             c.execute("CREATE TABLE selection(slot INTEGER,profile_id TEXT,namespace TEXT,mode_pin TEXT,grants_pin TEXT)")
             c.executemany("INSERT INTO selection VALUES(1,?,?,NULL,NULL)",[("a","x"),("b","y")])
         self.cli("status",ok=False)
-    def test_legacy_state_requires_reselect(self):
+    def assert_foreign_preserved(self, path):
+        original = path.read_bytes()
+        files = set(p.name for p in path.parent.iterdir())
+        for args in (("status",),("check","catalog","read"),("select","a")):
+            with self.subTest(path=path.name,args=args):
+                error=self.cli(*args,ok=False,state=path)
+                self.assertIn("new separate --state filename",error)
+                self.assertEqual(original,path.read_bytes())
+                self.assertEqual(files,set(p.name for p in path.parent.iterdir()))
+
+    def test_legacy_state_requires_new_filename(self):
         db=self.root/"state.sqlite3"
         with closing(sqlite3.connect(db)) as c, c:
             c.execute("CREATE TABLE selection(slot INTEGER PRIMARY KEY,profile_id TEXT NOT NULL,namespace TEXT NOT NULL)")
             c.execute("INSERT INTO selection VALUES(1,'a','legacy')")
-        self.cli("status",ok=False)
-        self.assertEqual(self.cli("select","a")["id"],"a")
-        self.assertEqual(self.cli("status")["id"],"a")
+        self.assert_foreign_preserved(db)
+        fresh=self.root/"new-state.sqlite3"
+        self.assertEqual(self.cli("select","a",state=fresh)["id"],"a")
+        self.assertEqual(self.cli("status",state=fresh)["id"],"a")
+        self.assert_foreign_preserved(db)
+
+    def test_unrelated_database_remains_byte_identical(self):
+        db=self.root/"state.sqlite3"
+        with closing(sqlite3.connect(db)) as c, c:
+            c.execute("CREATE TABLE tasks(task_id TEXT PRIMARY KEY)")
+            c.execute("INSERT INTO tasks VALUES('untouched')")
+        self.assert_foreign_preserved(db)
+
+    def test_unmarked_exact_schema_denied(self):
+        db=self.root/"state.sqlite3"
+        self.cli("select","a")
+        with closing(sqlite3.connect(db)) as c, c:
+            c.execute("PRAGMA application_id=0")
+            c.execute("PRAGMA user_version=0")
+        self.assert_foreign_preserved(db)
+
+    def test_marked_database_with_foreign_object_denied(self):
+        db=self.root/"state.sqlite3"
+        self.cli("select","a")
+        with closing(sqlite3.connect(db)) as c, c:
+            c.execute("CREATE TRIGGER foreign_trigger AFTER UPDATE ON selection BEGIN SELECT 1; END")
+        self.assert_foreign_preserved(db)
+
+    def test_preexisting_empty_or_non_database_file_denied(self):
+        for name,value in (("empty.sqlite3",b""),("not-sqlite.sqlite3",b"fixture other content")):
+            db=self.root/name
+            db.write_bytes(value)
+            self.assert_foreign_preserved(db)
+
+    def test_symlink_to_valid_state_denied_without_mutation(self):
+        db=self.root/"state.sqlite3"
+        self.cli("select","a")
+        link=self.root/"alias.sqlite3"
+        try:
+            link.symlink_to(db)
+        except (OSError,NotImplementedError):
+            self.skipTest("symlink creation unavailable on this host")
+        self.assert_foreign_preserved(link)
+        self.assertTrue(link.is_symlink())
+
+    def test_hardlink_to_valid_state_denied_without_mutation(self):
+        db=self.root/"state.sqlite3"
+        self.cli("select","a")
+        alias=self.root/"alias.sqlite3"
+        try:
+            os.link(db,alias)
+        except (OSError,NotImplementedError):
+            self.skipTest("hardlink creation unavailable on this host")
+        self.assert_foreign_preserved(alias)
+
 if __name__=="__main__": unittest.main()
