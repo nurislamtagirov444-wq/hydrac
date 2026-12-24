@@ -1,7 +1,7 @@
 {
   "schema": "ssfx.worker_observation.v1",
   "project": "nurislamtagirov444-wq/hydrac",
-  "generated_at": "2026-12-24T08:39:04Z",
+  "generated_at": "2026-12-24T11:02:31Z",
   "identity_verified": false,
   "live_telemetry": false,
   "active_workers": null,
@@ -11,9 +11,9 @@
       "inbox_pr": 4,
       "last_work": {
         "kind": "ci_run",
-        "id": "51546447036",
-        "at": "2026-12-24T08:34:23Z",
-        "source": "3b26935fe5c460738616219a6889802c5c38c5f0"
+        "id": "51567079149",
+        "at": "2026-12-24T10:38:10Z",
+        "source": "0ecde0e7e257c87ebe80c8d84fffa887075482de"
       },
       "last_status": null,
       "controller": "local_return_verified"
@@ -23,15 +23,15 @@
       "inbox_pr": 3,
       "last_work": {
         "kind": "work_result",
-        "id": "8026595195",
-        "at": "2026-12-24T08:29:20Z",
-        "source": "c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908"
+        "id": "8029885662",
+        "at": "2026-12-24T10:33:16Z",
+        "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4"
       },
       "last_status": {
         "kind": "status_receipt",
-        "id": "8025201825",
-        "at": "2026-12-24T07:36:21Z",
-        "source": "30e2242f02a83e0276183b2475912ede4e43acc0"
+        "id": "8029663082",
+        "at": "2026-12-24T10:24:42Z",
+        "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4"
       },
       "controller": "reported_return"
     },
@@ -40,15 +40,15 @@
       "inbox_pr": 2,
       "last_work": {
         "kind": "work_result",
-        "id": "8026568376",
-        "at": "2026-12-24T08:28:18Z",
-        "source": "c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908"
+        "id": "8029808185",
+        "at": "2026-12-24T10:30:18Z",
+        "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4"
       },
       "last_status": {
         "kind": "status_receipt",
-        "id": "8025198923",
-        "at": "2026-12-24T07:36:14Z",
-        "source": "30e2242f02a83e0276183b2475912ede4e43acc0"
+        "id": "8029660891",
+        "at": "2026-12-24T10:24:36Z",
+        "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4"
       },
       "controller": "reported_return"
     },
@@ -57,15 +57,15 @@
       "inbox_pr": 9,
       "last_work": {
         "kind": "work_result",
-        "id": "8026607208",
-        "at": "2026-12-24T08:29:47Z",
-        "source": "c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908"
+        "id": "8029754742",
+        "at": "2026-12-24T10:28:13Z",
+        "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4"
       },
       "last_status": {
         "kind": "status_receipt",
-        "id": "8025197531",
-        "at": "2026-12-24T07:36:11Z",
-        "source": "30e2242f02a83e0276183b2475912ede4e43acc0"
+        "id": "8029641200",
+        "at": "2026-12-24T10:23:54Z",
+        "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4"
       },
       "controller": "reported_return"
     }
