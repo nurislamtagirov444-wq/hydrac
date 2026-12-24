@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "project": "Architecture Palace",
+  "status": "partial_offline",
+  "source": "https://github.com/nurislamtagirov444-wq/hydrac/tree/architecture-palace-20261225/architecture-palace",
+  "verified": {
+    "windows_cli_tests": 21,
+    "windows_final_cli_passes": 3,
+    "skill_candidate_static_matches": 6,
+    "sources": 12,
+    "provider_calls": 0,
+    "skills_installed": 0
+  },
+  "modules": [
+    {
+      "id": "P01",
+      "status": "offline CLI partial"
+    },
+    {
+      "id": "P02",
+      "status": "policy planner only"
+    },
+    {
+      "id": "P03",
+      "status": "design"
+    },
+    {
+      "id": "P04",
+      "status": "design; live auth pending"
+    },
+    {
+      "id": "P05",
+      "status": "design"
+    },
+    {
+      "id": "P06",
+      "status": "design"
+    },
+    {
+      "id": "P07",
+      "status": "static catalog"
+    },
+    {
+      "id": "P08",
+      "status": "documentation"
+    },
+    {
+      "id": "P09",
+      "status": "partial"
+    }
+  ],
+  "limits": [
+    "No actual MCP execution",
+    "No verified real account isolation or sign-in",
+    "No credential access",
+    "No paid API",
+    "No live model or provider verification",
+    "Skills catalog is not an installation manifest"
+  ]
+}
