@@ -71,3 +71,36 @@ jobs:
                       "Historical suites, external delivery and provider execution are not measured here.\n")
           raise SystemExit(0 if passed else 1)
           PY
+
+  preview-node:
+    name: Relay preview local Node fixture gate
+    if: github.ref == 'refs/heads/relay-vnext-fixtures'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out exact revision without persistent credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Run local UI contract tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          work=$(mktemp -d "$RUNNER_TEMP/relay-preview-node.XXXXXX")
+          mkdir -m 700 "$work/home"
+          nodebin=$(command -v node)
+          env -i HOME="$work/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "$nodebin" --test tests/test_relay_hq_fixture.test.cjs | tee "$work/node.log"
+          python3 - "$work/node.log" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          report=Path(sys.argv[1]).read_text(encoding="utf-8")
+          expected={"tests":10,"pass":10,"fail":0,"skipped":0,"cancelled":0,"todo":0}
+          for field,number in expected.items():
+              rows=re.findall(r"^# "+field+r" (\d+)\s*$",report,re.M)
+              if len(rows)!=1 or int(rows[0])!=number:
+                  raise SystemExit("Preview node count/result mismatch "+field)
+          print("RELAY_PREVIEW_NODE_GATE "+json.dumps(expected,sort_keys=True))
+          PY

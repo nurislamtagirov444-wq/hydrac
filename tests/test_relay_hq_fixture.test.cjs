@@ -60,7 +60,8 @@ test("render shows fixture-only state, separate facts, freshness, and filtered c
   assert.equal(d.nodes["relay-cards"].children.length,6);
   const cards=text(d.nodes["relay-cards"]);
   assert.match(cards,/Исход неизвестен/);assert.match(cards,/Не повторять/);assert.match(cards,/Противоречие/);
-  assert.match(cards,/N \+ L/);assert.match(cards,/Устарел учебный срез/);assert.match(cards,/Не подтверждены/);
+  assert.match(cards,/N \+ L/);assert.match(cards,/Устарел учебный срез/);
+  assert.match(cards,/Доставка уведомления Не подтверждена/);assert.match(cards,/Живой запуск Не подтверждён/);
   assert.equal(d.nodes["relay-count"].textContent,"Показано 6 из 6");
   assert.equal(text(d.nodes["relay-summary"]).includes("Попыток потрачено"),true);
   assert.equal(api.render(d,raw,"RELEASED",true),true);
@@ -86,7 +87,63 @@ test("static accessibility structure and no external or dispatch controls",()=>{
   assert.match(html,/label[^>]*for="relay-held"/);assert.match(html,/role="status" aria-live="polite"/);
   assert.match(html,/role="alert"/);assert.match(html,/connect-src 'none'/);
   assert.match(html,/Только вымышленные локальные фикстуры/);
-  assert.doesNotMatch(html,/<(?:form|iframe|button)\b|(?:href|src)="https?:/i);
+  assert.doesNotMatch(html,/<(?:form|iframe)\b|(?:href|src)="https?:/i);
+  assert.equal((html.match(/<button\b/gi)||[]).length,1);
+  assert.match(html,/<button\b[^>]*type="button"[^>]*id="relay-reset"[^>]*>/i);
   assert.match(css,/:focus-visible/);assert.match(css,/minmax\(min\(100%/);
   assert.doesNotMatch(js,/\b(?:fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|sendBeacon|serviceWorker|clipboard)\b|\.innerHTML\b/);
+});
+test("review filter combines with state and held; reset clears only local controls",()=>{
+  const rows=api.validateSnapshot(preview()).rows;
+  assert.deepEqual(api.filterRows(rows,"all",false,"accepted").map(r=>r.task_ref),["F-004"]);
+  assert.deepEqual(api.filterRows(rows,"all",true,"reported").map(r=>r.task_ref),["F-003"]);
+  assert.deepEqual(api.filterRows(rows,"RELEASED",true,"accepted"),[]);
+  assert.throws(()=>api.filterRows(rows,"all",false,"live"));
+  assert.throws(()=>api.filterRows(rows,"all",false,["accepted"]));
+  const d=fakeDocument();
+  assert.equal(api.render(d,preview(),"all",false,"rejected"),true);
+  assert.equal(d.nodes["relay-count"].textContent,"Показано 1 из 6");
+  assert.match(text(d.nodes["relay-cards"]),/F-006/);
+  assert.equal(d.nodes["relay-summary"].children.length,8);
+  const state={value:"UNKNOWN"},held={checked:true},review={value:"reported"};
+  let refreshes=0;
+  api.resetFilters(state,held,review,()=>{refreshes++;assert.equal(state.value,"all");
+    assert.equal(held.checked,false);assert.equal(review.value,"all");});
+  assert.equal(refreshes,1);
+  const html=fs.readFileSync(path.join(__dirname,"..","relay_preview","relay_fixture.html"),"utf8");
+  assert.match(html,/label for="relay-review"/);assert.match(html,/select id="relay-review"/);
+  assert.match(html,/<option value="accepted">/);assert.match(html,/id="relay-reset"/);
+});
+test("notification delivery and live execution remain separate unconfirmed facts on every card",()=>{
+  const d=fakeDocument();assert.equal(api.render(d,preview()),true);
+  assert.equal(d.nodes["relay-cards"].children.length,6);
+  for(const card of d.nodes["relay-cards"].children){
+    const dl=card.children.find(c=>c.tagName==="dl");
+    assert.ok(dl);
+    const pairs={};
+    for(let i=0;i<dl.children.length;i+=2){
+      assert.equal(dl.children[i].tagName,"dt");assert.equal(dl.children[i+1].tagName,"dd");
+      pairs[dl.children[i].textContent]=dl.children[i+1].textContent;
+    }
+    assert.equal(pairs["Доставка уведомления"],"Не подтверждена");
+    assert.equal(pairs["Живой запуск"],"Не подтверждён");
+    assert.equal(Object.hasOwn(pairs,"Доставка / живой запуск"),false);
+  }
+  assert.match(text(d.nodes["relay-cards"]),/Проверяющий принял \(фикстура\)/);
+});
+test("narrow summary has compact two columns and every state badge has distinct color plus text",()=>{
+  const read=name=>fs.readFileSync(path.join(__dirname,"..","relay_preview",name),"utf8");
+  const css=read("relay_fixture.css");
+  assert.match(css,/@media\s*\(max-width:\s*600px\)\s*\{\s*#relay-summary\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  const colors=[];
+  for(const state of ["QUEUED","CLAIMED","UNKNOWN","RELEASED","CONFLICT"]){
+    const match=css.match(new RegExp("\\.badge\\."+state+"\\s*\\{[^}]*color:\\s*([^;}]+)"));
+    assert.ok(match,"missing badge color for "+state);colors.push(match[1].trim());
+  }
+  assert.equal(new Set(colors).size,5);
+  const d=fakeDocument();assert.ok(api.render(d,preview()));
+  for(const card of d.nodes["relay-cards"].children){
+    const badge=card.children.find(n=>n.className.startsWith("badge "));
+    assert.ok(badge&&badge.textContent.length>0);
+  }
 });
