@@ -63,17 +63,18 @@
     if(!exact(value,["schema","drafts"])||value.schema!==DRAFTS||!Array.isArray(value.drafts)||value.drafts.length>MAX_DRAFTS)err("Некорректный файл черновиков");
     const rows=value.drafts.map(draft);if(new Set(rows.map(r=>r.id)).size!==rows.length)err("Повтор ID черновика");return rows;
   }
-  function strictJSON(raw){
-    if(typeof raw!=="string"||size(raw)>MAX_IMPORT)err("Файл слишком большой");
+  function strictJSON(raw,workerMode=false){
+    if(typeof raw!=="string"||size(raw)>(workerMode?OBS_LIMIT:MAX_IMPORT))err("Файл слишком большой");
     let i=0, nodes=0;
     const ws=()=>{while(i<raw.length&&/[ \t\r\n]/.test(raw[i]))i++;};
     const fail=()=>err("Некорректный JSON или повтор ключа");
     function str(){if(raw[i++]!=='"')fail();const start=i-1;while(i<raw.length){const c=raw[i++];if(c==="\\"){if(i>=raw.length)fail();i++;}else if(c==='"'){try{return JSON.parse(raw.slice(start,i));}catch{fail();}}}fail();}
     function value(depth){if(depth>32||++nodes>30000)fail();ws();const c=raw[i];
+      if(workerMode&&depth>=4&&(c==="{"||c==="["))fail();
       if(c==="{"){i++;ws();const keys=new Set();if(raw[i]==="}"){i++;return;}for(;;){ws();const key=str();if(keys.has(key))fail();keys.add(key);ws();if(raw[i++]!==":")fail();value(depth+1);ws();const x=raw[i++];if(x==="}")return;if(x!==",")fail();}}
       if(c==="["){i++;ws();if(raw[i]==="]"){i++;return;}for(;;){value(depth+1);ws();const x=raw[i++];if(x==="]")return;if(x!==",")fail();}}
       if(c==='"'){str();return;}
-      const start=i;while(i<raw.length&&!/[ \t\r\n,\]}]/.test(raw[i]))i++;if(i===start)fail();try{const scalar=JSON.parse(raw.slice(start,i));if(typeof scalar==="number"&&!Number.isFinite(scalar))fail();}catch{fail();}
+      const start=i;while(i<raw.length&&!/[ \t\r\n,\]}]/.test(raw[i]))i++;if(i===start)fail();try{const token=raw.slice(start,i),scalar=JSON.parse(token);if(typeof scalar==="number"&&(!Number.isFinite(scalar)||workerMode&&!/^[2349]$/.test(token)))fail();}catch{fail();}
     }
     value(0);ws();if(i!==raw.length)fail();try{return JSON.parse(raw);}catch{fail();}
   }
@@ -81,7 +82,62 @@
   function filterTasks(tasks,filter,query){const q=String(query||"").trim().toLowerCase();return tasks.filter(t=>(filter==="all"||filter==="active"&&t.implementation==="in_progress"||filter==="queued"&&t.implementation==="queued"||filter==="reported"&&t.reported||filter==="partial"&&t.acceptance==="partial"||filter==="not_accepted"&&t.acceptance==="not_accepted")&&(!q||("#"+t.number+" "+t.title+" "+t.remaining).toLowerCase().includes(q)));}
   function counts(tasks){return {reported:tasks.filter(t=>t.reported).length,active:tasks.filter(t=>t.implementation==="in_progress").length,queued:tasks.filter(t=>t.implementation==="queued").length,total:tasks.length};}
   function roster(){return [7,5,5].flatMap((n,i)=>Array.from({length:n},(_,j)=>({id:"D"+(i+1)+"-"+String(j+1).padStart(2,"0"),state:"Слот по плану; запуск не подтверждён"})));}
-  const API={snapshot,journal,draft,activeDraft,structuredCommand,draftSet,parseImport,strictJSON,filterTasks,counts,roster,evidence,SNAP,DRAFTS};
+  const OBS_LIMIT=16*1024;
+  const OBS_KEYS=["schema","project","generated_at","identity_verified","live_telemetry","active_workers","rows"];
+  const OBS_PR=[4,3,2,9];
+  function obsBad(){err("Некорректный снимок команды");}
+  // Accept JSON data fields only; never invoke getters or toJSON on caller input.
+  function obsFields(o,keys){
+    if(!plain(o)||Reflect.ownKeys(o).length!==keys.length||!keys.every(k=>{
+      const d=Object.getOwnPropertyDescriptor(o,k);return d&&d.enumerable&&Object.hasOwn(d,"value");
+    }))obsBad();
+  }
+  function obsUtc(s){
+    if(typeof s!=="string"||s.length!==20||s.startsWith("0000")||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(s))obsBad();
+    return stamp(s);
+  }
+  function obsRecord(r){
+    obsFields(r,["kind","id","at","source"]);
+    if(!["ci_run","work_result","status_receipt"].includes(r.kind)||typeof r.id!=="string"||!/^[1-9][0-9]{0,17}$/.test(r.id)||/\D/.test(r.id)||typeof r.source!=="string"||r.source.length!==40||!/^[a-f0-9]{40}$/.test(r.source))obsBad();
+    return {kind:r.kind,id:r.id,at:obsUtc(r.at),source:r.source};
+  }
+  function workerObservation(value){
+    if(typeof value==="string"){
+      if(value.length>OBS_LIMIT||size(value)>OBS_LIMIT)obsBad();
+      value=strictJSON(value,true);
+    }
+    obsFields(value,OBS_KEYS);
+    const {schema,project,generated_at,identity_verified,live_telemetry,active_workers,rows}=value;
+    if(schema!=="ssfx.worker_observation.v1"||project!==OWNER||identity_verified!==false||live_telemetry!==false||active_workers!==null||!Array.isArray(rows)||rows.length!==4||Reflect.ownKeys(rows).length!==5)obsBad();
+    obsUtc(generated_at);
+    const seen=new Set(), clean=[];
+    function detail(raw,kind){
+      if(raw===null)return null;
+      const r=obsRecord(raw),key=(r.kind==="ci_run"?"run:":"comment:")+r.id;
+      if(r.kind!==kind||r.at>generated_at||seen.has(key))obsBad();
+      seen.add(key);return r;
+    }
+    for(let i=0;i<4;i++){
+      const d=Object.getOwnPropertyDescriptor(rows,String(i));if(!d||!d.enumerable||!Object.hasOwn(d,"value"))obsBad();
+      const row=d.value;obsFields(row,["id","inbox_pr","last_work","last_status","controller"]);
+      const {id,inbox_pr,controller}=row;
+      if(id!=="D"+(i+1)||inbox_pr!==OBS_PR[i]||!["local_return_verified","reported_return","unknown"].includes(controller)||i===0&&row.last_status!==null||i!==0&&controller==="local_return_verified")obsBad();
+      clean.push({id,inbox_pr,last_work:detail(row.last_work,i===0?"ci_run":"work_result"),last_status:detail(row.last_status,"status_receipt"),controller});
+    }
+    const result={schema,project,generated_at,identity_verified,live_telemetry,active_workers,rows:clean};
+    if(size(JSON.stringify(result))>OBS_LIMIT)obsBad();return result;
+  }
+  function workerObservationFreshness(snapshot,asOf){
+    try{const t=Date.parse(workerObservation(snapshot).generated_at),now=Date.parse(obsUtc(asOf));
+      return now<t?"unknown":now-t<=1800000?"fresh":"stale";
+    }catch{return "unknown";}
+  }
+  function workerEvidenceLink(record){
+    if(record===null)return null;
+    const r=obsRecord(record);
+    return "https://github.com/"+OWNER+(r.kind==="ci_run"?"/actions/runs/":"/pull/4#issuecomment-")+r.id;
+  }
+  const API={workerObservation,workerObservationFreshness,workerEvidenceLink,snapshot,journal,draft,activeDraft,structuredCommand,draftSet,parseImport,strictJSON,filterTasks,counts,roster,evidence,SNAP,DRAFTS};
   if(typeof module==="object"&&module.exports){module.exports=API;return;}
   if(!root.document)return;
   const doc=root.document,$=id=>doc.getElementById(id);
@@ -151,7 +207,11 @@
     txt("owner-source-label",sourceLabel+" · отчёты "+c.reported+"/"+c.total+" · "+current.source.observed_at);
     const mappings={"owner-active":"active","owner-give-task":"compose","owner-completed":"completed","owner-problems":"problems","owner-reports":"reports"};
     for(const [id,mode] of Object.entries(mappings))$(id)?.setAttribute("aria-current",String(mode===ownerMode));
-    clear(host);
+    const workersOpen=ownerMode==="workers";
+    const panel=$("worker-status-panel");if(panel)panel.hidden=!workersOpen;
+    $("owner-workers")?.setAttribute("aria-expanded",String(workersOpen));
+    host.hidden=workersOpen;clear(host);
+    if(workersOpen){renderWorkers();return;}
     if(ownerMode==="compose"){
       add(host,el("h2","Дать поручение"),el("p","Сайт не запускает агентов. Скопируйте запрос и отправьте его вручную в чат Multibrain. Не вводите пароли, ключи или другие секреты."));
       if(!active){add(host,el("p","Активной задачи по этому снимку нет. Поручение о переходе к следующей задаче отправьте в чат Dot вручную. Очередь на сайте не меняется.","empty"));if(!ownerCommand)return;}
@@ -205,6 +265,8 @@
   function ownerEvents(){
     const modes={"owner-active":"active","owner-give-task":"compose","owner-completed":"completed","owner-problems":"problems","owner-reports":"reports"};
     for(const [id,mode] of Object.entries(modes))$(id)?.addEventListener("click",e=>{e.preventDefault();ownerMode=mode;renderOwner();});
+    $("owner-workers")?.addEventListener("click",()=>{const opening=ownerMode!=="workers";ownerMode=opening?"workers":"active";renderOwner();if(opening){$("worker-status-title")?.focus();void refreshWorkers();}});
+    $("worker-status-refresh")?.addEventListener("click",()=>{void refreshWorkers();});
     $("owner-technical")?.addEventListener("click",e=>{e.preventDefault();showTechnical(true,true);});
     $("owner-back")?.addEventListener("click",e=>{e.preventDefault();showTechnical(false,true);renderOwner();});
     $("owner-refresh")?.addEventListener("click",e=>{e.preventDefault();void refreshPublic();});
@@ -222,6 +284,69 @@
   $("task-search")?.addEventListener("input",renderTasks);$("task-filter")?.addEventListener("change",renderTasks);
   $("draft-form")?.addEventListener("submit",e=>{e.preventDefault();try{if(drafts.length>=MAX_DRAFTS)err("Лимит 50 черновиков");captureTechnical();const checked=checkComposition($("draft-command").value,technicalBinding,$("draft-priority").value);const task=checked.task;const id=crypto.randomUUID?.()||("draft-"+Date.now()+"-"+Math.random().toString(36).slice(2,10));const d=activeDraft({id,task,command:$("draft-command").value,priority:$("draft-priority").value,created_at:new Date().toISOString()},current.journal,current.source.revision);drafts.unshift(d);draftRevisions.set(d.id,current.source.revision);const saved=persist();$("draft-command").value="";technicalBinding=null;renderDrafts();updateTechnicalCompose();notify(saved?"Локальный черновик сохранён. Не отправлен.":"Черновик только в памяти; хранилище недоступно.");}catch(e){notify(e.message);}});
   $("export-btn")?.addEventListener("click",()=>{const eligible=drafts.filter(isCurrentDraft);if(!eligible.length){notify("Нет актуальных черновиков для экспорта. Проверьте устаревшие локально.");return;}const blob=new Blob([JSON.stringify({schema:DRAFTS,drafts:eligible},null,2)],{type:"application/json"}),u=URL.createObjectURL(blob),a=el("a");a.href=u;a.download="hq-local-drafts.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notify("Экспортированы только актуальные локальные черновики. Устаревшие исключены.");});
+  // Receipt observations are a separate optional read-only view, never journal authority.
+  // The bundled/local snapshot does not confer a verified public fetch binding.
+  let verifiedPublicRevision=null,workerOp=null,workerData=null,workerClock=null;
+  let workerMessage="Сведения ещё не загружены.";
+  const workerRoles={D1:"Главный координатор",D2:"Координатор D2",D3:"Координатор D3",D4:"Координатор D4"};
+  const controllerLabels={local_return_verified:"Локальный возврат проверен источником",reported_return:"О возврате сообщено",unknown:"Возврат неизвестен"};
+  function workerEligible(){
+    return !!verifiedPublicRevision&&current.source.kind==="public_repository"&&current.source.revision===verifiedPublicRevision&&refreshOp===null&&importOp===null;
+  }
+  function workerButton(){
+    const b=$("worker-status-refresh");
+    if(b){b.disabled=!workerEligible()||workerOp!==null;b.setAttribute("aria-busy",String(workerOp!==null));}
+  }
+  function detachWorkers(message){
+    const op=workerOp;workerOp=null;
+    if(op){clearTimeout(op.timer);op.controller.abort();}
+    workerData=null;workerMessage=message;
+    renderWorkers();
+  }
+  function workerReceipt(label,record){
+    const row=el("p");row.append(el("strong",label+": "));
+    if(record===null){row.append(el("span","Нет подтверждённой записи"));return row;}
+    const link=el("a",record.at+" · UTC · #"+record.id);link.href=workerEvidenceLink(record);link.target="_blank";link.rel="noopener noreferrer";
+    row.append(link,el("small"," · источник "+record.source));return row;
+  }
+  function renderWorkers(){
+    const host=$("worker-status-list");clear(host);workerButton();
+    const available=workerData&&workerData.revision===verifiedPublicRevision&&workerData.revision===current.source.revision&&current.source.kind==="public_repository";
+    const note=$("worker-status-note");if(!host||!note)return;
+    if(!available){
+      note.textContent=workerMessage+(workerEligible()||workerOp?"":" Сначала обновите публичный журнал.");
+      for(const id of Object.keys(workerRoles)){const row=el("article",undefined,"card");row.append(el("h3",id+" · "+workerRoles[id]),el("p","Последняя работа: неизвестно"),el("p","Последний статус: неизвестно"),el("p","Контролёр: возврат неизвестен"));host.append(row);}
+      return;
+    }
+    const now=Date.now(),clockOk=Number.isFinite(now)&&(workerClock===null||now>=workerClock)&&now>=Date.parse(current.source.observed_at);
+    if(Number.isFinite(now))workerClock=workerClock===null?now:Math.max(workerClock,now);
+    const asOf=clockOk?new Date(now).toISOString().replace(/\.\d{3}Z$/,"Z"):null;
+    const state=workerObservationFreshness(workerData.value,asOf);
+    const labels={fresh:"Актуальный снимок (до 30 мин)",stale:"Устаревший снимок",unknown:"Свежесть неизвестна"};
+    note.textContent=labels[state]+" · опубликовано "+workerData.value.generated_at+" · ревизия "+workerData.revision+" · оценка "+(asOf||"неизвестна")+" · активность и личность не проверены.";
+    for(const item of workerData.value.rows){
+      const row=el("article",undefined,"card");
+      row.append(el("h3",item.id+" · "+workerRoles[item.id]),workerReceipt(item.id==="D1"?"Последняя работа (время записи CI, не точное завершение)":"Последняя работа",item.last_work),workerReceipt("Последний статус",item.last_status),el("p","Контролёр: "+controllerLabels[item.controller]));
+      host.append(row);
+    }
+  }
+  async function refreshWorkers(){
+    if(!workerEligible()||workerOp!==null)return;
+    const started=Date.now();if(Number.isFinite(started))workerClock=workerClock===null?started:Math.max(workerClock,started);
+    const op={revision:verifiedPublicRevision,controller:new AbortController(),timer:null};workerOp=op;workerData=null;workerMessage="Читаются публичные подтверждения по ревизии "+op.revision+".";renderWorkers();
+    const finish=()=>{if(workerOp!==op)return false;clearTimeout(op.timer);workerOp=null;return true;};
+    op.timer=setTimeout(()=>{
+      if(!finish())return;op.controller.abort();workerMessage="Свежесть неизвестна: время ожидания истекло. Журнал не изменён.";renderWorkers();
+    },8000);
+    try{
+      const data=await fetchJson("https://raw.githubusercontent.com/"+OWNER+"/"+op.revision+"/coordination/worker-observation.json",op.controller.signal,OBS_LIMIT);
+      if(workerOp!==op||!workerEligible()||op.revision!==verifiedPublicRevision)return;
+      const value=workerObservation(data);
+      if(Date.parse(value.generated_at)>Date.parse(current.source.observed_at))err("Сведения новее ревизии журнала");
+      workerData={revision:op.revision,value};workerMessage="";
+    }catch{if(workerOp!==op)return;workerMessage="Свежесть неизвестна: сведения отсутствуют, недоступны или не прошли проверку. Журнал не изменён.";}
+    finally{if(finish())renderWorkers();}
+  }
   // One shared busy state; import intent supersedes any pending public refresh.
   // Operation identity gates all state assignments, notifications and finalizers.
   function syncSourceBusy(){
@@ -229,10 +354,11 @@
     for(const id of ["refresh-btn","owner-refresh"]){
       const button=$(id);if(button){button.disabled=busy;button.setAttribute("aria-busy",String(busy));}
     }
+    workerButton();
   }
   function finishRefresh(op){
     if(refreshOp!==op)return;
-    clearTimeout(op.timer);op.timer=null;refreshOp=null;syncSourceBusy();
+    clearTimeout(op.timer);op.timer=null;refreshOp=null;syncSourceBusy();if(ownerMode==="workers")renderWorkers();
   }
   function cancelRefresh(){
     const op=refreshOp;if(!op)return;
@@ -240,14 +366,14 @@
   }
   $("import-file")?.addEventListener("change",async e=>{
     const file=e.target.files?.[0];if(!file)return;
-    const op={};importOp=op;cancelRefresh();syncSourceBusy();notify("Читается локальный файл. Не live.");
+    const op={};importOp=op;cancelRefresh();detachWorkers("Сведения сброшены при импорте.");syncSourceBusy();notify("Читается локальный файл. Не live.");
     try{
       if(file.size>MAX_IMPORT)err("Файл слишком большой");
       const raw=await file.text();
       if(importOp!==op)return;
       const imported=parseImport(raw);
       if(imported.kind==="snapshot"){
-        captureTechnical();current=imported.value;sourceLabel="Локальный импорт · происхождение не проверено";
+        captureTechnical();verifiedPublicRevision=null;current=imported.value;sourceLabel="Локальный импорт · происхождение не проверено";
         selected=current.journal.next_unreported||1;render();notify("Импортирован локальный снимок. Не live.");
       }else{
         for(const d of imported.value)activeDraft(d,current.journal);
@@ -257,7 +383,7 @@
         drafts=[...all.values()];const saved=persist();renderDrafts();notify(saved?"Черновики импортированы локально.":"Импорт только в память.");
       }
     }catch(e){if(importOp===op)notify(e.message);}
-    finally{if(importOp===op){e.target.value="";importOp=null;syncSourceBusy();}}
+    finally{if(importOp===op){e.target.value="";importOp=null;syncSourceBusy();if(ownerMode==="workers")renderWorkers();}}
   });
   // Expose only fixed categories (and a bounded numeric HTTP status), never exception text.
   class PublicRefreshError extends Error{
@@ -274,7 +400,7 @@
     }
     notify("Обновление не удалось. "+reason+" Сохранён предыдущий снимок (не live).");
   }
-  async function fetchJson(url,signal){
+  async function fetchJson(url,signal,maxBytes=MAX_IMPORT){
     let r;
     try{r=await fetch(url,{signal,credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{Accept:"application/json"}});}
     catch{throw new PublicRefreshError("network");}
@@ -286,7 +412,7 @@
       let chunk;try{chunk=await reader.read();}catch{throw new PublicRefreshError("network");}
       const {value,done}=chunk;if(done)break;
       bytes+=value.length;
-      if(bytes>MAX_IMPORT){
+      if(bytes>maxBytes){
         // Cancellation is best-effort; do not extend the bounded refresh on it.
         try{Promise.resolve(reader.cancel()).catch(()=>{});}catch{}
         throw new PublicRefreshError("size");
@@ -294,12 +420,12 @@
       parts.push(value);
     }
     const all=new Uint8Array(bytes);let pos=0;for(const p of parts){all.set(p,pos);pos+=p.length;}
-    try{return strictJSON(new TextDecoder("utf-8",{fatal:true}).decode(all));}
+    try{return strictJSON(new TextDecoder("utf-8",{fatal:true,ignoreBOM:maxBytes===OBS_LIMIT}).decode(all),maxBytes===OBS_LIMIT);}
     catch{throw new PublicRefreshError("json");}
   }
   async function refreshPublic(){
     if(refreshOp!==null||importOp!==null)return;
-    const op={controller:new AbortController(),timer:null};refreshOp=op;syncSourceBusy();
+    const op={controller:new AbortController(),timer:null};refreshOp=op;detachWorkers("Сведения сброшены при обновлении журнала.");syncSourceBusy();
     notify("Обновляется публичный снимок. Не live.");
     op.timer=setTimeout(()=>{
       if(refreshOp!==op)return;
@@ -317,7 +443,7 @@
       if(refreshOp!==op)return;
       let next;try{next=snapshot({schema:SNAP,source:{revision:commit.sha,observed_at:observed,kind:"public_repository"},journal:raw});}
       catch{throw new PublicRefreshError("schema");}
-      captureTechnical();current=next;sourceLabel="Публичный снимок GitHub · не live";
+      captureTechnical();current=next;verifiedPublicRevision=commit.sha;workerMessage="Сведения ещё не загружены для новой ревизии.";sourceLabel="Публичный снимок GitHub · не live";
       publicWatermark={revision:commit.sha,at};selected=current.journal.next_unreported||1;
       render();notify("Получен публичный снимок по точной ревизии.");
     }catch(e){if(refreshOp===op)refreshFailure(e);}
