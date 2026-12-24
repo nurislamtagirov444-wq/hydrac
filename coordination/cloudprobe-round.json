@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "round": "CLOUDPROBE",
+  "source_base": "c0aaf4bb3883e4db5a11da8bd351ae2c2ca96d8f",
+  "issued_at": "2026-12-24T09:14:31Z",
+  "deadline": "2026-12-24T10:00:00Z",
+  "owner_scope": "Owner explicitly asked D2–D4 to reproduce D1 separate environment and model test, report whether launched. Each only its own already provisioned authorized cloud computer; never attach or modify winsetup, another Dot's computer, permissions, account access or payment. No new resource purchase; no paid API or quota bypass.",
+  "procedure": "Read native environment list; confirm exact own Dot cloud computer and existing other devices unchanged. If eligible, create one new durable visible child chat using own cloud computer ID, fork_turns none; prompt child to attach only that environment, run one read-only echo/printf exact marker plus uname -s if Linux, return actual terminal output and exit. Read actual completed turn and verify device inventory after. Then get model catalog, choose GPT-6.3 Astra Ultra only if advertised, same idle chat supportsSendMessage true; send one text-only marker and verify completed exact result. Do not retry unknown or substitute models. No new auth, installations, file writes or account sharing. If unavailable, report precise BLOCKED and stop. Report requested/accepted/returned and unknown actual backend separately; do not claim independent identities or new quotas. On completion archive only own test chat reversible if supported; never remove or disconnect any device.",
+  "recipients": [
+    {
+      "dot": "D2",
+      "pr": 3,
+      "event": "a-D2-CLOUDPROBE-20261224-1414",
+      "challenge": "D2-CLOUDPROBE-1414",
+      "marker": "MULTIBRAIN_D2_CLOUD_TEST_1414",
+      "switch_marker": "MULTIBRAIN_D2_ASTRA63_ULTRA_1414"
+    },
+    {
+      "dot": "D3",
+      "pr": 2,
+      "event": "a-D3-CLOUDPROBE-20261224-1414",
+      "challenge": "D3-CLOUDPROBE-1414",
+      "marker": "MULTIBRAIN_D3_CLOUD_TEST_1414",
+      "switch_marker": "MULTIBRAIN_D3_ASTRA63_ULTRA_1414"
+    },
+    {
+      "dot": "D4",
+      "pr": 9,
+      "event": "a-D4-CLOUDPROBE-20261224-1414",
+      "challenge": "D4-CLOUDPROBE-1414",
+      "marker": "MULTIBRAIN_D4_CLOUD_TEST_1414",
+      "switch_marker": "MULTIBRAIN_D4_ASTRA63_ULTRA_1414"
+    }
+  ],
+  "acceptance": "One ACK+RESULT per recipient in PR4; exact event/challenge/source/manifest pin, actual visible created task status/model setting/exit marker and second turn marker if supported, environment status before/after, archive outcome or blocker, no private task IDs/links, account identifiers or credentials in public. Do not contact G1/G2–G5."
+}
