@@ -1,6 +1,7 @@
 """Opt-in local bound service: one synthetic Store, no remote adapter or API."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -131,18 +132,31 @@ class BoundFixtureServiceTests(unittest.TestCase):
         self.assertEqual(self.submitted(1)["state"],"QUEUED")
 
     def test_direct_unbound_service_task_does_not_become_bound(self):
-        # Deliberately use the old trusted fixture API to inject an unbound task.
-        bare = FixtureService(self.path)
+        # Deliberate persisted corruption: lower-level synthetic fixture methods
+        # and direct test-only SQL. No public legacy service may open this DB.
         assignment = self.assignment(1,task="bare-task")
-        bare.seed_fixture(assignment,"bare-g","e"*64)
         payload = dict(approval_id="bare-g",task_id="bare-task",recipient="w1",digest="e"*64)
-        self.invoke("submit",1,"c",payload,key="bare-submit",service=bare)
+        selector = dict(v=1,method="submit",project="p",queue="q1",key="bare-submit",version=0)
+        canonical = json.dumps([selector,payload],sort_keys=True,ensure_ascii=True,
+                               separators=(",",":"),allow_nan=False).encode("ascii")
+        with self.store._tx() as db:
+            self.store._seed_in(db,"bare-g","bare-task","w1","e"*64)
+            db.execute("INSERT INTO service_assignments VALUES(?,?,?,?,?,?,?,?,?)",
+                       (assignment.task,assignment.project,assignment.queue,assignment.worker,
+                        assignment.observer,assignment.reviewer,assignment.adapter,"bare-g","e"*64))
+            reply = self.store._submit_in(db,"bare-g","bare-task","w1","e"*64)
+            db.execute("INSERT INTO service_replies VALUES(?,?,?,?,?,?,?)",
+                       ("c","p","q1","submit","bare-submit",hashlib.sha256(canonical).hexdigest(),
+                        json.dumps(reply,sort_keys=True,separators=(",",":"))))
         before = self.rows()
         self.denied(self.invoke,"submit",1,"c",payload,key="bare-submit")
         self.denied(self.invoke,"status",1,"c",task="bare-task")
         self.denied(self.invoke,"claim",1,"w1",task="bare-task",version=1)
         self.assertEqual(self.rows(),before)
-        self.invoke("claim",1,"w1",task="bare-task",version=1,service=bare,key="bare-claim")
+        with self.store._tx() as db:
+            claim = self.store._claim_in(db,"bare-task","w1")
+            db.execute("INSERT INTO service_claims VALUES(?,?,?,?,?,?)",
+                       ("bare-task",claim["epoch"],1,1,1,1))
         self.submitted(2)
         self.denied(self.claim,2)
 
@@ -275,6 +289,50 @@ class BoundFixtureServiceTests(unittest.TestCase):
         self.denied(self.submit,1)
         self.denied(self.status,1)
         self.denied(self.invoke,"inbox",1,"c",{"limit":1})
+
+    def database_dump(self,path):
+        with closing(sqlite3.connect(path)) as db:
+            return tuple(db.iterdump())
+
+    def test_legacy_constructor_denies_ready_marker_without_database_changes(self):
+        self.submitted(1)
+        before=self.database_dump(self.path)
+        self.denied(FixtureService,self.path)
+        self.assertEqual(self.database_dump(self.path),before)
+        peer=BoundFixtureService(Store(self.path))
+        self.assertEqual(self.status(1,service=peer)["state"],"QUEUED")
+
+    def test_legacy_constructor_denies_incomplete_or_malformed_marker_before_schema_creation(self):
+        cases = (
+            ("init","CREATE TABLE fixture_bound_service_meta "
+                    "(singleton INTEGER,version INTEGER,phase TEXT)",
+             "INSERT INTO fixture_bound_service_meta VALUES(1,1,'INIT')"),
+            ("empty","CREATE TABLE fixture_bound_service_meta (anything TEXT)",None),
+            ("view","CREATE VIEW fixture_bound_service_meta AS SELECT 1 AS marker",None),
+        )
+        for name,ddl,insert in cases:
+            with self.subTest(marker=name):
+                path=self.path.parent/(name+".sqlite")
+                store=Store(path)
+                with store._tx() as db:
+                    db.execute(ddl)
+                    if insert:
+                        db.execute(insert)
+                before=self.database_dump(path)
+                self.denied(FixtureService,path)
+                self.assertEqual(self.database_dump(path),before)
+
+    def test_empty_legacy_service_prevents_bound_setup_and_remains_legacy(self):
+        path=self.path.parent/"empty-legacy.sqlite"
+        bare=FixtureService(path)
+        before=self.database_dump(path)
+        self.denied(BoundFixtureService,Store(path))
+        self.assertEqual(self.database_dump(path),before)
+        bare.configure_grant(Grant("c","p","q","coordinator",1))
+        peer=FixtureService(path)
+        got=peer.handle(b'{"v":1,"method":"whoami","project":"p","queue":"q"}',{},
+                        HostIdentity("c",1))
+        self.assertEqual(got["role"],"coordinator")
 
     def test_refuse_legacy_service_database_even_without_approvals(self):
         path=self.path.parent/"legacy.sqlite"
