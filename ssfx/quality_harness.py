@@ -15,7 +15,7 @@ _KINDS = _CORE.union(*_EXTRA.values())
 _SEVERITIES = {"P0", "P1", "P2", "P3"}
 _PLAN = "schema id revision baseline kind target goal non_goals constraints assumptions alternatives decision coordinator reviewer budget minimum_real_flows artifact_min_bytes criteria tasks"
 _TASK = "id owner depends_on paths criteria budget"
-_REVIEW = "plan_digest reviewer result ref findings"
+_REVIEW = "plan_digest reviewer result ref findings at_utc"
 _RELEASE = "plan_digest source_sha artifact_sha256 target artifact_name artifact_bytes build_id toolchain producer verifier release_review critical_change prototype defects evidence flows"
 _COMMON = "plan_digest source_sha artifact_sha256 target mode status observer at_utc execution_id ref"
 _PROOF = {"build":"build_log", "install":"installation_log", "visual":"render", "performance":"metric", "functional":"execution_log", "recovery":"execution_log", "security":"security_report", "protocol":"protocol_trace"}
@@ -206,7 +206,7 @@ def _check_plan(plan, review):
     if (not _json_safe(review) or not _record(review, _REVIEW)
             or not _hash(review["plan_digest"], 64) or review["plan_digest"] != plan_digest(p)
             or not _text(review["reviewer"]) or review["reviewer"] != p["reviewer"]
-            or review["result"] != "PASS" or not _text(review["ref"])
+            or review["result"] != "PASS" or not _text(review["ref"]) or not _timestamp(review["at_utc"])
             or not _findings(review["findings"])):
         issues.append("Missing, stale or invalid plan review")
     elif any(f["severity"] in {"P0", "P1"} for f in review["findings"]):
@@ -233,14 +233,18 @@ def _timestamp(value):
         return False
 
 
-def _current_proof(record, release, fields):
+def _moment(value):
+    return datetime.fromisoformat(value[:-1] + "+00:00") if _timestamp(value) else None
+
+
+def _current_proof(record, release, fields, prototype=False):
     return (_record(record, _COMMON + " " + fields)
             and _json_safe(record)
             and all(_text(record[k]) for k in ("execution_id", "ref", "observer"))
             and _hash(record["plan_digest"], 64)
             and _hash(record["source_sha"], 40) and _hash(record["artifact_sha256"], 64)
             and _text(record["target"]) and _timestamp(record["at_utc"])
-            and all(record[k] == release[k] for k in ("plan_digest", "source_sha", "artifact_sha256", "target"))
+            and all(record[k] == release[k] for k in (("plan_digest", "target") if prototype else ("plan_digest", "source_sha", "artifact_sha256", "target")))
             and record["mode"] == "REAL" and record["status"] in ("PASS", "FAIL"))
 
 
@@ -277,27 +281,47 @@ def _release(plan, review, release):
     if not _text(r["verifier"]) or _key(r["verifier"]) in forbidden:
         issues.append("Verifier is not independent")
 
+    review_time = _moment(review["at_utc"]) if _record(review, _REVIEW) else None
+    reserved_refs = {_key(review["ref"])} if _record(review, _REVIEW) and _text(review["ref"]) else set()
+    reserved_exec = set()
+    proof_times = []
+    final_time = None
+    prototype_time = None
     rr = r["release_review"]
-    if (not _record(rr, "plan_digest source_sha artifact_sha256 verifier status ref at_utc")
+    if (not _record(rr, "plan_digest source_sha artifact_sha256 verifier status ref at_utc execution_id")
             or not _json_safe(rr) or not _text(rr["verifier"]) or rr["verifier"] != r["verifier"]
-            or _key(rr["verifier"]) in forbidden or not _text(rr["ref"]) or not _timestamp(rr["at_utc"])
+            or _key(rr["verifier"]) in forbidden or not _text(rr["ref"]) or not _text(rr["execution_id"]) or not _timestamp(rr["at_utc"])
             or not all(rr[k] == r[k] for k in ("plan_digest", "source_sha", "artifact_sha256"))
             or not _record(review, _REVIEW) or not _text(review["ref"]) or _key(rr["ref"]) == _key(review["ref"])
             or rr["status"] not in ("PASS", "FAIL")):
         issues.append("Missing or invalid final release review")
-    elif rr["status"] == "FAIL":
-        failed.append("Final release review failed")
+    else:
+        final_time = _moment(rr["at_utc"])
+        reserved_refs.add(_key(rr["ref"]))
+        reserved_exec.add(_key(rr["execution_id"]))
+        if rr["status"] == "FAIL":
+            failed.append("Final release review failed")
     criteria = {c["id"]: c for c in plan["criteria"] if _record(c, "id kind expected predicate")
                 and _text(c["id"]) and _text(c["kind"]) and c["kind"] in _PROOF
                 and _text(c["expected"]) and _predicate(c["predicate"])} if _list(plan["criteria"]) else {}
     proto = r["prototype"]
     if any(c["kind"] == "visual" for c in criteria.values()):
-        if not _current_proof(proto, r, "proof_kind") or proto["proof_kind"] != "render":
+        if not _current_proof(proto, r, "proof_kind", prototype=True) or proto["proof_kind"] != "render":
             issues.append("Actual visual prototype missing")
         elif proto["status"] == "FAIL":
             failed.append("Real visual prototype failed")
         elif _key(proto["observer"]) in forbidden:
             issues.append("Prototype proof is not independent")
+        else:
+            prototype_time = _moment(proto["at_utc"])
+            ref, execution = _key(proto["ref"]), _key(proto["execution_id"])
+            if ref in reserved_refs or execution in reserved_exec:
+                issues.append("Prototype reuses reserved proof")
+            if review_time is None or prototype_time < review_time:
+                issues.append("Prototype predates plan review")
+            reserved_refs.add(ref)
+            reserved_exec.add(execution)
+            proof_times.append(prototype_time)
 
     passed = set()
     proof_refs = set()
@@ -322,11 +346,16 @@ def _release(plan, review, release):
             if _key(record["observer"]) in forbidden:
                 issues.append("Criterion proof is not independent")
                 continue
+            stamp = _moment(record["at_utc"])
+            if review_time is None or stamp < review_time or (prototype_time is not None and stamp <= prototype_time):
+                issues.append("Criterion proof has invalid chronology")
+                continue
             ref = _key(record["ref"])
-            if ref in proof_refs:
+            if ref in proof_refs or ref in reserved_refs or _key(record["execution_id"]) in reserved_exec:
                 issues.append("Duplicate criterion proof")
                 continue
             proof_refs.add(ref)
+            proof_times.append(stamp)
             passed.add(cid)
     if passed != criteria.keys():
         issues.append("Missing real criterion evidence")
@@ -345,13 +374,20 @@ def _release(plan, review, release):
                 issues.append("Flow proof is not independent")
                 continue
             scenario, run, ref, execution = map(_key, (flow["scenario"], flow["run_id"], flow["ref"], flow["execution_id"]))
-            if scenario in scenarios or run in runs or ref in refs or execution in executions or ref in proof_refs:
+            stamp = _moment(flow["at_utc"])
+            if review_time is None or stamp < review_time or (prototype_time is not None and stamp <= prototype_time):
+                issues.append("Flow proof has invalid chronology")
+                continue
+            if scenario in scenarios or run in runs or ref in refs or execution in executions or ref in proof_refs or ref in reserved_refs or execution in reserved_exec:
                 issues.append("Duplicate real-use flow")
                 continue
             scenarios.add(scenario)
             runs.add(run)
             refs.add(ref)
             executions.add(execution)
+            proof_times.append(stamp)
+    if final_time is not None and (review_time is None or final_time < review_time or any(final_time < stamp for stamp in proof_times)):
+        issues.append("Final review predates qualifying proof")
     minimum = plan["minimum_real_flows"] if _int(plan["minimum_real_flows"]) else 2
     if len(scenarios) < max(minimum, 3 if r["critical_change"] is True else 2):
         issues.append("Insufficient independent real-use flows")
