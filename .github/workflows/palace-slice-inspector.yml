@@ -1,0 +1,142 @@
+name: Palace read-only slice acceptance
+on:
+  push:
+    branches:
+      - palace-readonly-slice-20261225
+    paths:
+      - 'architecture-palace/slice-inspector/**'
+      - '.github/workflows/palace-slice-inspector.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact public source and pinned Relay without credentials
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: '/dev/null'
+          GIT_CONFIG_COUNT: '0'
+          GIT_TERMINAL_PROMPT: '0'
+          GCM_INTERACTIVE: 'Never'
+        run: |
+          set -euo pipefail
+          unset GIT_ASKPASS SSH_ASKPASS
+          fetch_exact() {
+            local root="$1" sha="$2"
+            git init "$root"
+            git -C "$root" config core.autocrlf false
+            git -C "$root" remote add origin https://github.com/nurislamtagirov444-wq/hydrac.git
+            git -C "$root" -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags --no-recurse-submodules origin "$sha"
+            git -C "$root" checkout --detach FETCH_HEAD
+            test "$(git -C "$root" rev-parse HEAD)" = "$sha"
+            test -z "$(git -C "$root" status --porcelain --untracked-files=all)"
+            git -C "$root" rev-parse HEAD
+          }
+          fetch_exact source "$GITHUB_SHA"
+          fetch_exact relay-src 9a1bf6aa1ee90c5205038c740fab435abc6b9288
+      - name: Verify unchanged P01 P02 P03 baseline and raw dependency bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Directory tree IDs from Palace baseline 29219a236a0acc2db95086da7c5fc13bf2f9f09b.
+          test "$(git -C source rev-parse HEAD:architecture-palace/profile-cli)" = 35f758c0fcd6ca495548579af6ef5935caad5fad
+          test "$(git -C source rev-parse HEAD:architecture-palace/mcp-broker)" = 315f18ba07b08a72390491ab27b8c5016dc3bc36
+          test "$(git -C source rev-parse HEAD:architecture-palace/relay-adapter)" = a07eb25984c647b437c4efa90575b607f2b46be2
+          verify_raw() {
+            local root="$1"
+            shift
+            git -C "$root" ls-files -z -- "$@" |
+              while IFS= read -r -d '' path; do
+                test "$(git -C "$root" hash-object --no-filters -- "$path")" = "$(git -C "$root" rev-parse "HEAD:$path")"
+              done
+          }
+          verify_raw source architecture-palace/profile-cli architecture-palace/mcp-broker architecture-palace/relay-adapter architecture-palace/slice-inspector
+          verify_raw relay-src ssfx
+          git -C source ls-files --eol architecture-palace/profile-cli/palace.py architecture-palace/mcp-broker/broker.py architecture-palace/relay-adapter/palace_relay.py
+          git -C relay-src ls-files --eol ssfx/relay_vnext/stdio_fixture_launcher.py
+      - name: Verify exact Relay imports and run fixture-only slice tests
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          if sys.version_info < (3, 11):
+              raise SystemExit("Python 3.11+ required")
+          print(sys.version, flush=True)
+          source = Path.cwd().resolve()
+          relay = (source.parent / "relay-src").resolve(strict=True)
+          suite = source / "architecture-palace" / "slice-inspector"
+          if not (suite / "inspector.py").is_file() or not any(suite.glob("test_*.py")):
+              raise SystemExit("slice implementation or tests missing")
+          # unittest discover inserts the suite directory on sys.path. Do not
+          # permit an alternate Relay package there or in the source checkout.
+          for directory in (source, suite):
+              for name in ("ssfx", "ssfx.py"):
+                  candidate = directory / name
+                  if candidate.exists() or candidate.is_symlink():
+                      raise SystemExit("shadow Relay import path")
+          env = dict(os.environ, PYTHONPATH=os.fspath(relay), PYTHONNOUSERSITE="1",
+                     PYTHONDONTWRITEBYTECODE="1", PYTHONSAFEPATH="1")
+          env.pop("PYTHONHOME", None)
+          probe = '''
+          import importlib
+          import importlib.util
+          from pathlib import Path
+          import sys
+          relay = Path(sys.argv[1]).resolve(strict=True)
+          expected = {
+              "ssfx": "ssfx/__init__.py",
+              "ssfx.relay_vnext": "ssfx/relay_vnext/__init__.py",
+              "ssfx.relay_vnext.stdio_fixture_launcher":
+                  "ssfx/relay_vnext/stdio_fixture_launcher.py",
+          }
+          for name, file in expected.items():
+              target = (relay / file).resolve(strict=True)
+              spec = importlib.util.find_spec(name)
+              if spec is None or spec.origin is None or Path(spec.origin).resolve() != target:
+                  raise SystemExit("unexpected Relay import spec")
+              module = importlib.import_module(name)
+              if Path(module.__file__).resolve() != target:
+                  raise SystemExit("unexpected Relay module origin")
+              print(name, module.__file__)
+          for name, module in tuple(sys.modules.items()):
+              if name == "ssfx" or name.startswith("ssfx."):
+                  origin = getattr(module, "__file__", None)
+                  if origin is None or not Path(origin).resolve().is_relative_to(relay / "ssfx"):
+                      raise SystemExit("unexpected transitive Relay module origin")
+          '''
+          subprocess.run([sys.executable, "-B", "-c", probe, os.fspath(relay)],
+                         env=env, check=True)
+          result = subprocess.run(
+              [sys.executable, "-B", "-m", "unittest", "discover",
+               "-s", "architecture-palace/slice-inspector", "-p", "test_*.py", "-v"],
+              env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+          )
+          sys.stdout.buffer.write(result.stdout)
+          sys.stdout.buffer.flush()
+          if result.returncode:
+              raise SystemExit(result.returncode)
+          if not re.search(rb"(?m)^Ran [1-9][0-9]* tests? in ", result.stdout):
+              raise SystemExit("no executed tests")
+          PY
+      - name: Verify checkout preservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C relay-src rev-parse HEAD)" = 9a1bf6aa1ee90c5205038c740fab435abc6b9288
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          test -z "$(git -C relay-src status --porcelain --untracked-files=all)"
