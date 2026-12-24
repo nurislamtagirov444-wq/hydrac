@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "round": "RELAY12",
+  "coordinator": "D1",
+  "source_base": "c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908",
+  "owner_goal": "Add a reusable AI-side onboarding tool for each future owner-approved Dot using existing GitHub mailbox, without changing historical roster or pretending account identity.",
+  "contract": {
+    "project": "nurislamtagirov444-wq/hydrac",
+    "invitation": {
+      "schema": "ssfx.dot_join.v1",
+      "candidate": "D5..D32 exact",
+      "mailbox_pr": "integer 16..2147483647 not used or reserved; owner-host verified allowed existing PR",
+      "reply_pr": 4,
+      "event": "canonical ASCII 1..96 [A-Za-z0-9][A-Za-z0-9_.-]*",
+      "challenge": "caller supplied nonsecret 32..64 lowercase hex random nonce, never credential",
+      "source": "40 lowercase git SHA",
+      "issued_at": "canonical UTC YYYY-MM-DDTHH:MM:SSZ",
+      "expires_at": "exclusive, > issued_at, <=24h later"
+    },
+    "host_expected_work_base": "40 lowercase SHA of immutable pinned invitation; provided separately, not copied from ack or self-referential",
+    "observed_comment": "exact object project,pr,id (canonical positive decimal string 1..18 digits),created_at,updated_at (canonical UTC); both input+reply must be independently read by host, timestamps equal for unedited, input >= issued_at, reply >= input and < expires_at, <= trusted as_of, reject rollback; equal server second allowed only distinct comment IDs, no identity inferred",
+    "ack": {
+      "schema": "ssfx.dot_join_ack.v1",
+      "candidate": "exact",
+      "mailbox_pr": "exact",
+      "reply_pr": 4,
+      "event": "exact",
+      "challenge": "exact",
+      "source": "exact",
+      "work_base": "exact host expected",
+      "kind": "STATUS_ONLY",
+      "outcome": "ACK or UNKNOWN"
+    },
+    "history": "bounded ordered list of exact safe records tracking candidate/mailbox,event,challenge (nonsecret correlation),source,work_base,input_id,reply_id and outcome; host supplies prior authoritative phase pending/unknown/expired/cancelled/revoked/correlated, known registry and highwater UTC; one-shot, immutable original expectation; no replay, overlapping candidate/mailbox/event/challenge/id, terminal transitions or unknown retry; pure append output only, not atomic persistence; host must use CAS/transaction and reserve once before external effects",
+    "result": "correlated means transport only, independent_identity=false/live_telemetry=false/dispatch=false/authority_granted=false/retry_allowed=false; unknown/expired/etc stay hold",
+    "apis": [
+      "validate_invitation(invitation,history)",
+      "onboarding_prompt(invitation,expected_work_base,history)",
+      "correlate_enrollment(invitation,ack,*,expected_work_base,observed_input,observed_reply,as_of,high_water,history,prior_outcome)"
+    ],
+    "raw": "strict exact shapes/types, bounded raw UTF8 <=16KiB, duplicate keys incl escapes, max depth, bounded history <=64, strict canonical UTC valid dates, no URL/body/author/free text/secret fields; only generated fixed URLs and plain text prompt",
+    "constraints": "No account or PR creation by code, no sends/resend, no live worker, no model/runtime attest, no other provider; new user-approved Dot explicit only; historic Z1–Z17, old 17 slots and fixed COORD01 untouched."
+  },
+  "controller": "Dedicated read-only supervisor, requested exact gpt-6.2-astra/ultra where supported, verified accepted/returned vs backend UNKNOWN, no diversion. D1 chief.",
+  "assignments": [
+    {
+      "assignee": "D2",
+      "inbox_pr": 3,
+      "branch": "ss/relay12-d2-enrollment",
+      "owned_paths": [
+        "ssfx/dot_onboarding.py",
+        "tests/test_ssfx_dot_onboarding.py"
+      ],
+      "scope": "Implement pure new enrollment invitation validator, one self-contained prompt generator, strict one-shot ACK correlation and append-only logical history result according to contract. Reuse shared validation principles but do not modify fixed COORD01/task ledger. Test first and cover exact pins/IDs/timestamps/edits/replay/terminal/rollback, bounded parser and flags false. Caller holds authoritative state and CAS; no I/O/network/randomness/account/PR creation or dispatch. Supply source and test receipts.",
+      "event": "a-D2-RELAY12-20261224-1324",
+      "challenge": "D2-RELAY12-1324"
+    },
+    {
+      "assignee": "D3",
+      "inbox_pr": 2,
+      "branch": "ss/relay12-d3-onboarding-guide",
+      "owned_paths": [
+        "docs/relay/DOT_ONBOARDING.md"
+      ],
+      "scope": "Create concise operator/AI onboarding guide and one complete copy-ready example using explicitly fictional D5, no real PR allocation. Explain owner chooses approved separate mailbox, pin invitation/source and challenge, native GitHub connector optional event-only supported setup in each new Dot with own account permissions, scoped role, one STATUS_ONLY ACK, observed server timestamps/readback, timeout/UNKNOWN hold, controller policy. Do not copy secrets or claim automatic installation/wake/identity. Reuse existing SS skill and exact schema, no new service, no actual enrollment/config/permission/remote action. Include existing repo and fixed PR4 response, no public personal data.",
+      "event": "a-D3-RELAY12-20261224-1324",
+      "challenge": "D3-RELAY12-1324"
+    },
+    {
+      "assignee": "D4",
+      "inbox_pr": 9,
+      "branch": "ss/relay12-d4-enrollment_acceptance",
+      "owned_paths": [
+        "tests/test_ssfx_dot_onboarding_kr.py"
+      ],
+      "scope": "Independent test-first negative/acceptance suite for D2 exact contract APIs. Test new candidate only, known historic reserved collisions, repeated candidate/mailbox/event/challenge/ID across history, malformed raw keys/limits, source/work-base/project/PR mismatches, edited input/ACK, future/rollback/exclusive deadline, terminal state no replay/retry, status-only cannot become work, false flags. Use synthetic data only, no real account/PR, no direct D2 file changes. Source-only RED permitted prior integration, exact independent reviewer and evidence.",
+      "event": "a-D4-RELAY12-20261224-1324",
+      "challenge": "D4-RELAY12-1324"
+    }
+  ],
+  "constraints": "Owner requested all tasks and practical AI tools; new Dot hookup only after new owner request with existing account/mailbox. No G1/G2–G5 query. Public sanitized synthetic source only. No raw personal identifiers, paid calls, credentials, permissions, installation, deployment, actual enrollment, provider calls, main merge or history mutation."
+}
