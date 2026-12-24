@@ -92,12 +92,34 @@ jobs:
           prior_count=0
           new_counts={}
           extra_cases=0
+          relay_named=0
+          relay_counts={}
           def verified_count(run,expected):
               counts=re.findall(r"^Ran (\d+) tests? in ",run.stderr,flags=re.MULTILINE)
               if len(counts)!=1 or int(counts[0])!=expected:
                   raise SystemExit("Regression method count mismatch")
               return int(counts[0])
           for p in files:
+              if p.stem.startswith("test_relay_vnext_"):
+                  # The generated regression harness runs at module scope.
+                  # Run new fixture suites via unittest's guarded entrypoint,
+                  # so multiprocessing spawn never reruns this check.py.
+                  loader=unittest.TestLoader()
+                  expected=loader.discover("tests",pattern=p.name).countTestCases()
+                  if expected<1 or loader.errors:
+                      raise SystemExit("Relay fixture discovery failed: "+p.name)
+                  run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
+                                     text=True,capture_output=True,timeout=120)
+                  print(run.stdout,end="")
+                  print(run.stderr,end="")
+                  if run.returncode or not run.stderr.rstrip().endswith("\nOK"):
+                      raise SystemExit("Relay fixture failure or skipped/expected failure: "+p.name)
+                  count=verified_count(run,expected)
+                  relay_counts[p.stem]=count
+                  relay_named+=count
+                  total+=count
+                  # These tests never contribute to historical named minima.
+                  continue
               if p.stem == "test_ssfx_z11_adversarial":
                   run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
                                      text=True,capture_output=True,timeout=120)
@@ -275,7 +297,9 @@ jobs:
           if sum(new_counts.values())<42 or prior_count+sum(new_counts.values())<522 or total<522:
               raise SystemExit("Prior integrated Python regression count shrank")
           if extra_cases!=584: raise SystemExit("Prior benchmark cases count mismatch")
-          print("LIVE01_PYTHON "+json.dumps(dict(prior_named=prior_count,new_named=new_counts,total_named=total,prior_modules=len(required),prior_additional_cases=extra_cases,live_claims=False),sort_keys=True))
+          if relay_named!=157 or not relay_counts or relay_named!=sum(relay_counts.values()):
+              raise SystemExit("Relay fixture named count mismatch")
+          print("LIVE01_PYTHON "+json.dumps(dict(prior_named=prior_count,new_named=new_counts,relay_named=relay_named,relay_modules=relay_counts,total_named=total,prior_modules=len(required),prior_additional_cases=extra_cases,live_claims=False),sort_keys=True))
           print("PASS:",total,"tests from",len(files),"modules; journal validated; offline fixtures only, no live model/effort attestation.")
           PY
           # Imports/tests run as the normal runner UID, without inherited secrets, privilege elevation or external network interfaces.
