@@ -61,20 +61,45 @@ def view(row):
     ns=hashlib.sha256(json.dumps([row["id"],row["provider"],row["auth"],row["credential_ref"]],ensure_ascii=True,separators=(",",":")).encode()).hexdigest()[:32]
     return {"id":row["id"],"provider":row["provider"],"auth":row["auth"],"model":row["model"],"effort":row["effort"],"session_namespace":ns,"execution":"disabled","grant_servers":sorted(row["servers"])}
 
+def _pin(row):
+    return json.dumps([row["model"],row["effort"]],ensure_ascii=True,separators=(",",":"))
+
+def _snapshot(grants):
+    return json.dumps({s:sorted(ts) for s,ts in grants.items() if ts},sort_keys=True,separators=(",",":"))
+
 def selected(state, profiles, profile_id=None):
     if profile_id is not None and profile_id not in profiles: raise Invalid("unknown profile")
     conn=sqlite3.connect(state,timeout=3)
     try:
         with conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS selection (slot INTEGER PRIMARY KEY CHECK(slot=1), profile_id TEXT NOT NULL, namespace TEXT NOT NULL)")
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("CREATE TABLE IF NOT EXISTS selection (slot INTEGER PRIMARY KEY CHECK(slot=1), profile_id TEXT NOT NULL, namespace TEXT NOT NULL, mode_pin TEXT, grants_pin TEXT)")
+            cols=conn.execute("PRAGMA table_info(selection)").fetchall()
+            if [r[1] for r in cols] == ["slot","profile_id","namespace"] and cols[0][5]==1:
+                conn.execute("ALTER TABLE selection ADD COLUMN mode_pin TEXT")
+                conn.execute("ALTER TABLE selection ADD COLUMN grants_pin TEXT")
+                cols=conn.execute("PRAGMA table_info(selection)").fetchall()
+            if [r[1] for r in cols] != ["slot","profile_id","namespace","mode_pin","grants_pin"] or cols[0][5]!=1:
+                raise Invalid("invalid state schema")
+            rows=conn.execute("SELECT slot,profile_id,namespace,mode_pin,grants_pin FROM selection LIMIT 2").fetchall()
+            if len(rows)>1 or (rows and rows[0][0]!=1): raise Invalid("invalid selection state")
             if profile_id is not None:
-                v=view(profiles[profile_id])
-                conn.execute("INSERT INTO selection VALUES(1,?,?) ON CONFLICT(slot) DO UPDATE SET profile_id=excluded.profile_id,namespace=excluded.namespace",(profile_id,v["session_namespace"]))
-                return profiles[profile_id]
-            row=conn.execute("SELECT profile_id,namespace FROM selection WHERE slot=1").fetchone()
-            if row is None: return None
-            if row[0] not in profiles or view(profiles[row[0]])["session_namespace"]!=row[1]: raise Invalid("selected profile changed or removed; reselect")
-            return profiles[row[0]]
+                row=profiles[profile_id];v=view(row)
+                conn.execute("INSERT INTO selection VALUES(1,?,?,?,?) ON CONFLICT(slot) DO UPDATE SET profile_id=excluded.profile_id,namespace=excluded.namespace,mode_pin=excluded.mode_pin,grants_pin=excluded.grants_pin",(profile_id,v["session_namespace"],_pin(row),_snapshot(row["servers"])))
+                return row
+            if not rows: return None
+            _,key,ns,mode_pin,grants_pin=rows[0]
+            if key not in profiles: raise Invalid("selected profile removed; reselect")
+            row=profiles[key]
+            if view(row)["session_namespace"]!=ns or _pin(row)!=mode_pin or not isinstance(grants_pin,str):
+                raise Invalid("selected profile changed; reselect")
+            old=json.loads(grants_pin,object_pairs_hook=distinct)
+            if not isinstance(old,dict) or any(not ident(s) or not isinstance(ts,list) or not all(ident(t) for t in ts) for s,ts in old.items()): raise Invalid("invalid grant state")
+            current={s:set(ts) for s,ts in row["servers"].items() if ts}
+            if any(not ts.issubset(set(old.get(s,[]))) for s,ts in current.items()):
+                raise Invalid("grant expansion requires reselect")
+            conn.execute("UPDATE selection SET grants_pin=? WHERE slot=1",(_snapshot(row["servers"]),))
+            return row
     finally:
         conn.close()
 
@@ -98,10 +123,10 @@ def main(argv=None):
             else:
                 if not ident(args.server) or not ident(args.tool): raise Invalid("invalid capability")
                 allowed=bool(row and args.tool in row["servers"].get(args.server,[]))
-                out={"allowed":allowed,"executes":False,"reason":"fixture plan only" if allowed else "not granted"}
+                out={"allowed":allowed,"executes":False,"execution":"disabled","reason":"offline plan only" if allowed else "not granted"}
         print(json.dumps(out,ensure_ascii=True,sort_keys=True))
         return 0
-    except (Invalid,OSError,UnicodeError,json.JSONDecodeError,sqlite3.Error,TypeError):
+    except (Invalid,OSError,UnicodeError,json.JSONDecodeError,sqlite3.Error,TypeError,RecursionError):
         print("ERROR: invalid configuration, selection or state",file=sys.stderr)
         return 2
 
