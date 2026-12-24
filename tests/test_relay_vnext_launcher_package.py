@@ -68,7 +68,7 @@ PINNED = (
 )
 BY_NAME = {name: (size, blob, sha256) for name, size, blob, sha256 in PINNED}
 MEMBERS = tuple(sorted((*BY_NAME, MANIFEST_NAME)))
-SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*", re.ASCII)
+SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", re.ASCII)
 
 
 def _require(ok, reason="invalid fixed fixture package"):
