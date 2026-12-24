@@ -31,7 +31,7 @@ def viewport_ok(driver, width, height):
             "incorrect viewport")
     require(driver.evaluate("""return document.documentElement.scrollWidth <= innerWidth &&
         document.body.scrollWidth <= innerWidth &&
-        [...document.querySelectorAll('main,.filters,.filters label,select,input,.metric,.card')].every(e=>{
+        [...document.querySelectorAll('main,.filters,.filters label,select,input,button,.metric,.card')].every(e=>{
           const r=e.getBoundingClientRect();
           return r.width>0 && r.left>=-1 && r.right<=innerWidth+1;
         })"""),"horizontal overflow or inaccessible controls")
@@ -57,12 +57,49 @@ def focus(driver, selector):
             "keyboard focus outline absent")
 
 
-def select(driver, value):
+def select(driver, value, selector="#relay-state"):
     # Actual WebDriver interaction with the HTML option (the same operation
     # used by Selenium's select-by-value wrapper).
-    driver.click("#relay-state option[value='"+value+"']")
-    wait_until(lambda: driver.evaluate("return document.querySelector('#relay-state').value") == value,
+    driver.click(selector+" option[value='"+value+"']")
+    wait_until(lambda: driver.evaluate("return document.querySelector(arguments[0]).value",selector) == value,
                message="state filter not selected")
+
+
+def reset(driver):
+    driver.click("#relay-reset")
+    require(driver.evaluate("""return document.querySelector('#relay-state').value==='all' &&
+        document.querySelector('#relay-review').value==='all' &&
+        !document.querySelector('#relay-held').checked"""), "local reset did not clear all controls")
+    expect(driver,[f"F-{n:03}" for n in range(1,7)])
+
+
+def compact_summary(driver):
+    require(driver.evaluate("""const root=document.querySelector('#relay-summary');
+        const metrics=[...root.querySelectorAll('.metric')];
+        const a=metrics[0].getBoundingClientRect(),b=metrics[1].getBoundingClientRect();
+        return metrics.length===8 && getComputedStyle(root).gridTemplateColumns.split(/ +/).length===2 &&
+          Math.abs(a.top-b.top)<=1 && b.left>a.left && b.right<=innerWidth+1;"""),
+            "summary not compact two-column layout")
+
+
+def status_disclosure(driver):
+    require(driver.evaluate("""return [...document.querySelectorAll('#relay-cards .card')].every(card=>{
+        const labels=[...card.querySelectorAll('dt')];
+        const value=k=>labels.find(d=>d.textContent===k)?.nextElementSibling?.textContent;
+        return value('Доставка уведомления')==='Не подтверждена' &&
+          value('Живой запуск')==='Не подтверждён' && value('Доставка / живой запуск')===undefined;
+        }) && document.querySelectorAll('#relay-cards .card').length===6;"""),
+            "delivery and execution not independently disclosed")
+    require(driver.evaluate("""const badges=[...document.querySelectorAll('#relay-cards .badge')];
+        const colors=new Map();
+        for(const e of badges){
+          if(!e.textContent.trim())return false;
+          const state=e.classList[1],color=getComputedStyle(e).color;
+          if(colors.has(state)&&colors.get(state)!==color)return false;
+          colors.set(state,color);
+        }
+        return badges.length===6 && colors.size===5 && new Set(colors.values()).size===5;"""),
+            "five status badges must use distinct colors and text")
 
 
 def go(driver,url):
@@ -90,15 +127,24 @@ def smoke(app, output, browser, chromedriver):
         viewport_ok(driver,1440,900)
         all_text=text(driver,"#relay-cards")
         for marker in ("Исход неизвестен","Не повторять","Противоречие","Устарел учебный срез",
-                       "Доставка / живой запуск","Не подтверждены"):
+                       "Доставка уведомления","Не подтверждена","Живой запуск","Не подтверждён"):
             require(marker in all_text,"fixture status disclosure absent")
+        status_disclosure(driver)
         tab(driver);focus(driver,".skip")
         tab(driver);focus(driver,"#relay-state")
+        tab(driver);focus(driver,"#relay-review")
         tab(driver);focus(driver,"#relay-held")
+        tab(driver);focus(driver,"#relay-reset")
         select(driver,"UNKNOWN")
         expect(driver,["F-003"])
-        select(driver,"all")
-        expect(driver,[f"F-{n:03}" for n in range(1,7)])
+        select(driver,"accepted","#relay-review")
+        expect(driver,[])
+        reset(driver)
+        select(driver,"accepted","#relay-review")
+        expect(driver,["F-004"])
+        driver.click("#relay-held")
+        expect(driver,[])
+        reset(driver)
         driver.evaluate("document.activeElement.blur();window.scrollTo(0,0)")
         driver.screenshot(output/"relay-preview-desktop.png",1440,900)
 
@@ -108,6 +154,7 @@ def smoke(app, output, browser, chromedriver):
         driver.click("#relay-held")
         expect(driver,["F-002","F-003","F-006"])
         viewport_ok(driver,390,844)
+        compact_summary(driver)
         driver.evaluate("document.querySelector('#relay-tasks-title').scrollIntoView()")
         driver.screenshot(output/"relay-preview-mobile.png",390,844)
 
@@ -120,7 +167,9 @@ def smoke(app, output, browser, chromedriver):
         expect(driver,[])
         require("Нет задач по фильтру." in text(driver,"#relay-cards"),"empty state absent")
         viewport_ok(driver,320,720)
-        driver.click("#relay-held")
+        compact_summary(driver)
+        reset(driver)
+        select(driver,"RELEASED")
         expect(driver,["F-004","F-005"])
         viewport_ok(driver,320,720)
         driver.evaluate("document.querySelector('#relay-tasks-title').scrollIntoView()")
@@ -130,6 +179,8 @@ def smoke(app, output, browser, chromedriver):
         "viewport_pixels":[[1440,900],[390,844],[320,720]],
         "screenshots":3,"overview_filter_reset":True,"held_filter":True,
         "empty_intersection_reset":True,"keyboard_tab_focus":True,
+        "review_filter_reset":True,"separate_delivery_execution":True,
+        "compact_mobile_metrics":True,"distinct_badge_colors":True,
         "horizontal_overflow":False,"external_resource_references":False,
         "loopback_only":True,"live_provider_calls":False},sort_keys=True),flush=True)
 

@@ -16,15 +16,21 @@ section{margin-block:1.5rem}
 .card dt{color:var(--muted);font-size:.9rem}
 .card dd{margin:0 0 .55rem;overflow-wrap:anywhere}
 .badge{display:inline-block;border:1px solid var(--line);border-radius:.5rem;padding:.2rem .55rem;font-weight:600}
-.badge.UNKNOWN,.badge.CONFLICT{color:var(--warn);border-color:var(--warn)}
+.badge.QUEUED{color:#bfdbfe;border-color:#bfdbfe}
+.badge.CLAIMED{color:#d8b4fe;border-color:#d8b4fe}
+.badge.UNKNOWN{color:#fde68a;border-color:#fde68a}
+.badge.RELEASED{color:#86efac;border-color:#86efac}
+.badge.CONFLICT{color:#fca5a5;border-color:#fca5a5}
 .filters{display:flex;flex-wrap:wrap;gap:1rem;align-items:end}
 .filters label{display:flex;flex-direction:column;gap:.3rem;min-width:0}
 .filters .check{flex-direction:row;align-items:center;min-height:44px}
 select{max-width:100%;min-height:44px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:.4rem;padding:.5rem;font:inherit}
 input[type=checkbox]{width:1.3rem;height:1.3rem;accent-color:var(--focus)}
+button{max-width:100%;min-height:44px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:.4rem;padding:.5rem .85rem;font:inherit;cursor:pointer}
 :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 .skip{position:absolute;left:.75rem;top:.75rem;transform:translateY(-200%);color:var(--fg);background:var(--panel);padding:.5rem}
 .skip:focus{transform:none}
 #relay-error{color:var(--warn)}
 footer{border-top:1px solid var(--line);padding-top:1rem}
+@media(max-width:600px){#relay-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.metric{padding:.75rem}.metric strong{font-size:1.4rem}.metric span{display:block;font-size:.875rem;overflow-wrap:anywhere}}
 @media(max-width:360px){.filters{flex-direction:column;align-items:stretch}}

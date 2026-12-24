@@ -297,7 +297,7 @@ jobs:
           if sum(new_counts.values())<42 or prior_count+sum(new_counts.values())<522 or total<522:
               raise SystemExit("Prior integrated Python regression count shrank")
           if extra_cases!=584: raise SystemExit("Prior benchmark cases count mismatch")
-          if relay_named!=157 or not relay_counts or relay_named!=sum(relay_counts.values()):
+          if relay_named!=188 or not relay_counts or relay_named!=sum(relay_counts.values()):
               raise SystemExit("Relay fixture named count mismatch")
           print("LIVE01_PYTHON "+json.dumps(dict(prior_named=prior_count,new_named=new_counts,relay_named=relay_named,relay_modules=relay_counts,total_named=total,prior_modules=len(required),prior_additional_cases=extra_cases,live_claims=False),sort_keys=True))
           print("PASS:",total,"tests from",len(files),"modules; journal validated; offline fixtures only, no live model/effort attestation.")
@@ -448,7 +448,7 @@ jobs:
           import json, re, sys
           from pathlib import Path
           text=Path(sys.argv[1]).read_text(encoding="utf-8")
-          expected={"tests":7,"pass":7,"fail":0,"skipped":0,"cancelled":0,"todo":0}
+          expected={"tests":10,"pass":10,"fail":0,"skipped":0,"cancelled":0,"todo":0}
           for field, number in expected.items():
               rows=re.findall(r"^# "+field+r" (\d+)\s*$",text,re.MULTILINE)
               if len(rows)!=1 or int(rows[0])!=number:
@@ -465,7 +465,9 @@ jobs:
           if len(rows)!=1: raise SystemExit("Missing or repeated Relay browser report")
           report=rows[0]
           positives=("passed","fixture_only","overview_filter_reset","held_filter",
-                     "empty_intersection_reset","keyboard_tab_focus","loopback_only")
+                     "empty_intersection_reset","keyboard_tab_focus","loopback_only",
+                     "review_filter_reset","separate_delivery_execution",
+                     "compact_mobile_metrics","distinct_badge_colors")
           negatives=("horizontal_overflow","external_resource_references","live_provider_calls")
           if (any(report.get(k) is not True for k in positives)
                   or any(report.get(k) is not False for k in negatives)
@@ -482,7 +484,7 @@ jobs:
               if (len(data)<=1024 or data[:8]!=b"\x89PNG\r\n\x1a\n" or data[12:16]!=b"IHDR"
                       or struct.unpack(">II",data[16:24])!=shape):
                   raise SystemExit("Invalid real preview screenshot: "+name)
-          print("RELAY_PREVIEW_GATE "+json.dumps(dict(node_tests=7,browser="chromium",screenshots=3,
+          print("RELAY_PREVIEW_GATE "+json.dumps(dict(node_tests=10,browser="chromium",screenshots=3,
                                                      fixture_only=True,live_provider_calls=False),sort_keys=True))
           PY
           SH

@@ -17,6 +17,7 @@ import re
 from .events import (Binding, Pointer, delivery_outcome, encode_pointer,
                      fallback_decision, verify_event)
 from .store import Store
+from .security import _integer as _safe_integer
 
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}", re.ASCII)
@@ -100,7 +101,7 @@ class Outbox:
         from .service import current_grant
         grant = current_grant(db, recipient, project, queue)
         _require(grant is not None and grant.role == "worker" and grant.revoked is False
-                 and type(grant.epoch) is int and 0 < grant.epoch < 2**63,
+                 and _safe_integer(grant.epoch, 1),
                  "inactive recipient grant")
         return grant.epoch
 

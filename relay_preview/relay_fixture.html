@@ -35,7 +35,17 @@
             <option value="CONFLICT">Противоречие</option>
           </select>
         </label>
+        <label for="relay-review">Оценка результата
+          <select id="relay-review">
+            <option value="all">Все оценки</option>
+            <option value="none">Нет заявления</option>
+            <option value="reported">Заявлен (фикстура)</option>
+            <option value="accepted">Принят (фикстура)</option>
+            <option value="rejected">Отклонён (фикстура)</option>
+          </select>
+        </label>
         <label class="check" for="relay-held"><input type="checkbox" id="relay-held"> Только удержанные</label>
+        <button type="button" id="relay-reset">Сбросить фильтры</button>
       </div>
       <p id="relay-count" role="status" aria-live="polite"></p>
       <div id="relay-cards" class="cards"></div>

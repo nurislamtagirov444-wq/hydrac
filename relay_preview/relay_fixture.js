@@ -77,20 +77,25 @@
     for(const r of rows){byState[r.state]++;held+=Number(r.held);spent+=Number(r.spent);}
     return {total:rows.length,held,spent,byState};
   }
-  function filterRows(rows,state="all",heldOnly=false){
-    if(typeof state!=="string"||(state!=="all"&&!Object.hasOwn(STATES,state))||typeof heldOnly!=="boolean")fail();
-    return rows.filter(r=>(state==="all"||r.state===state)&&(!heldOnly||r.held));
+  function filterRows(rows,state="all",heldOnly=false,review="all"){
+    if(typeof state!=="string"||(state!=="all"&&!Object.hasOwn(STATES,state))||typeof heldOnly!=="boolean"||
+      typeof review!=="string"||(review!=="all"&&!Object.hasOwn(REVIEWS,review)))fail();
+    return rows.filter(r=>(state==="all"||r.state===state)&&(!heldOnly||r.held)&&
+      (review==="all"||r.result_review===review));
+  }
+  function resetFilters(state,held,review,refresh){
+    state.value="all";held.checked=false;review.value="all";refresh();
   }
   function element(doc,tag,value,cls){
     const n=doc.createElement(tag);if(value!==undefined)n.textContent=String(value);if(cls)n.className=cls;return n;
   }
-  function render(doc,raw,state="all",heldOnly=false){
+  function render(doc,raw,state="all",heldOnly=false,review="all"){
     const summary=doc.getElementById("relay-summary"),cards=doc.getElementById("relay-cards"),
       source=doc.getElementById("relay-source"),count=doc.getElementById("relay-count"),
       error=doc.getElementById("relay-error");
     // All projection/filters must validate before any visible row or count is retained.
     try{
-      const data=validateSnapshot(raw),selected=filterRows(data.rows,state,heldOnly),c=counts(data.rows);
+      const data=validateSnapshot(raw),selected=filterRows(data.rows,state,heldOnly,review),c=counts(data.rows);
       const metrics=[["Всего",c.total],["Удержано",c.held],["Попыток потрачено",c.spent],
         ...Object.keys(STATES).map(s=>[STATES[s],c.byState[s]])].map(([label,n])=>{
         const item=element(doc,"div",undefined,"metric");item.append(element(doc,"strong",n),element(doc,"span",label));return item;
@@ -105,7 +110,7 @@
           ["Удержание",r.held?"Да":"Нет"],["Попытка потрачена",r.spent?"Да":"Нет"],
           ["Учебные факты",r.facts_present.join(", ")||"Нет"],["Отдельная оценка результата",REVIEWS[r.result_review]],
           ["Свежесть",freshness],["Учебное время наблюдения",r.observed_at??"Не указано"],
-          ["Доставка / живой запуск","Не подтверждены"]]){
+          ["Доставка уведомления","Не подтверждена"],["Живой запуск","Не подтверждён"]]){
           dl.append(element(doc,"dt",label),element(doc,"dd",value));
         }
         card.append(dl);return card;
@@ -121,10 +126,12 @@
       return false;
     }
   }
-  const api=Object.freeze({fixture,validateSnapshot,counts,filterRows,render});
+  const api=Object.freeze({fixture,validateSnapshot,counts,filterRows,render,resetFilters});
   if(typeof module==="object"&&module.exports){module.exports=api;return;}
   if(!root.document)return;
-  const doc=root.document,raw=fixture(),state=doc.getElementById("relay-state"),held=doc.getElementById("relay-held");
-  const refresh=()=>render(doc,raw,state.value,held.checked);
-  state.addEventListener("change",refresh);held.addEventListener("change",refresh);refresh();
+  const doc=root.document,raw=fixture(),state=doc.getElementById("relay-state"),held=doc.getElementById("relay-held"),
+    review=doc.getElementById("relay-review"),reset=doc.getElementById("relay-reset");
+  const refresh=()=>render(doc,raw,state.value,held.checked,review.value);
+  state.addEventListener("change",refresh);held.addEventListener("change",refresh);
+  review.addEventListener("change",refresh);reset.addEventListener("click",()=>resetFilters(state,held,review,refresh));refresh();
 })(typeof globalThis==="object"?globalThis:this);
