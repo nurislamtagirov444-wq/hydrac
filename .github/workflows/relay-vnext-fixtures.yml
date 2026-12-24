@@ -1,0 +1,73 @@
+name: Relay vNext offline fixtures
+on:
+  push:
+    branches: [relay-vnext-fixtures]
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    name: New Relay tests (offline fixtures only)
+    if: github.ref == 'refs/heads/relay-vnext-fixtures'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the triggering revision without persistent credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run offline unittest suites as the normal runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'Tested revision: %s\n' "$GITHUB_SHA"
+          shopt -s nullglob
+          suites=(tests/test_relay_vnext_*.py)
+          (( ${#suites[@]} > 0 )) || { echo 'No Relay vNext suite files' >&2; exit 1; }
+          printf 'Suite: %s\n' "${suites[@]}"
+
+          work=$(mktemp -d "$RUNNER_TEMP/relay-fixture.XXXXXX")
+          mkdir -m 700 "$work/home"
+          test "$(id -u)" -ne 0
+          cat >"$work/run_new.py" <<'PY'
+          # Cooperative socket guard in this interpreter for reviewed fixtures.
+          # Child Python processes are permitted for crash and contention
+          # testing; they inherit the cleared environment. This is not an
+          # operating-system sandbox, and does not guard child interpreters.
+          import os, runpy, sys, unittest
+          def fixture_guard(event, args):
+              if event.startswith("socket."):
+                  raise RuntimeError(f"offline fixture forbids {event}")
+          sys.addaudithook(fixture_guard)
+          sys.path.insert(0, os.getcwd())
+          runpy.run_module("unittest", run_name="__main__", alter_sys=True)
+          PY
+          set +e
+          env -i HOME="$work/home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+            /usr/bin/python3 -I -S -B "$work/run_new.py" discover -s tests -p 'test_relay_vnext_*.py' -v \
+            2>&1 | tee "$work/output.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          test "${statuses[1]}" -eq 0
+          /usr/bin/python3 - "$work/output.log" "${statuses[0]}" "$GITHUB_SHA" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          log, rc, sha, summary = sys.argv[1:]
+          report = Path(log).read_text(encoding="utf-8")
+          counts = re.findall(r"^Ran ([0-9]+) tests? in [0-9.]+s$", report, re.M)
+          count = int(counts[0]) if len(counts) == 1 else None
+          # A skip/expected failure changes unittest's final line to OK (...).
+          passed = int(rc) == 0 and count is not None and count > 0 and report.rstrip().endswith("\nOK")
+          row = {"commit": sha, "unittest_exit": int(rc), "unittest_reported_run": count,
+                 "passed": passed, "scope": "new offline fixture tests only"}
+          print("RELAY_VNEXT_GATE " + json.dumps(row, sort_keys=True))
+          with open(summary, "a", encoding="utf-8") as f:
+              f.write(f"Commit: `{sha}`\n\nNew fixture gate: **{'PASS' if passed else 'FAIL'}**; "
+                      f"unittest count: {count}; exit: {rc}. "
+                      "Historical suites, external delivery and provider execution are not measured here.\n")
+          raise SystemExit(0 if passed else 1)
+          PY
