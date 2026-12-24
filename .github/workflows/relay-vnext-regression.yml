@@ -416,14 +416,14 @@ jobs:
           from pathlib import Path
           prefix="RELAY11_HQ_WORKER_SMOKE "
           rows=[json.loads(line[len(prefix):]) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.startswith(prefix)]
-          expected={"synthetic":True,"viewport_widths":[1440,390,320],"flows_per_width":2,"live_telemetry":False,"identity_verified":False,"dispatch":False}
+          expected={"synthetic":True,"viewport_widths":[1440,390,320],"flows_per_width":2,"pwa_upgrade":True,"live_telemetry":False,"identity_verified":False,"dispatch":False}
           if rows!=[expected]: raise SystemExit("Worker browser gate mismatch")
           directory=Path("dist/hq-worker-observation")
           for width,height in ((1440,900),(390,844),(320,740)):
               data=(directory/f"worker-status-{width}.png").read_bytes()
               if len(data)<=1024 or data[:8]!=b"\x89PNG\r\n\x1a\n" or data[12:16]!=b"IHDR" or struct.unpack(">II",data[16:24])!=(width,height):
                   raise SystemExit("Invalid worker screenshot")
-          print("RELAY11_WORKER_BROWSER_GATE "+json.dumps(dict(screenshots=3,flows=6,loopback_only=True,live_telemetry=False),sort_keys=True))
+          print("RELAY11_WORKER_BROWSER_GATE "+json.dumps(dict(screenshots=3,flows=6,pwa_upgrade=True,loopback_only=True,live_telemetry=False),sort_keys=True))
           PY
           "$python" - "$private/hq-browser.log" <<'PY'
           import json,struct,sys

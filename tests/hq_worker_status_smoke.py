@@ -3,8 +3,11 @@ python tests/hq_worker_status_smoke.py hq SNAPSHOT.json OUT CHROME CHROMEDRIVER
 No real worker receipts, provider, dispatch, or live GitHub requests.
 """
 import json
+import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 
 from hq_smoke import browser_session, no_horizontal_overflow, require, visible, wait_until
 
@@ -159,9 +162,27 @@ def start(driver, url, width, height):
     return expected
 
 
+def scroll_click(driver, selector):
+    # The HQ uses smooth scrolling. A user can scroll to a control and
+    # then click it; WebDriver must wait until the actual hit target is
+    # visible, rather than clicking during an unfinished scroll.
+    driver.evaluate("""
+      const e=document.querySelector(arguments[0]);
+      if(e)e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      return !!e;
+    """, selector)
+    wait_until(lambda: driver.evaluate("""
+      const e=document.querySelector(arguments[0]);if(!e||e.disabled)return false;
+      const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+      if(r.width<=0||r.height<=0||x<0||x>=innerWidth||y<0||y>=innerHeight)return false;
+      const hit=document.elementFromPoint(x,y);return hit===e||e.contains(hit);
+    """, selector), message="worker control not actually clickable: "+selector)
+    driver.click(selector)
+
+
 def failed_request(driver, expected, mode, unchanged):
     driver.evaluate("fx.mode=arguments[0];fx.tag=7", mode)
-    driver.click(REFRESH)
+    scroll_click(driver, REFRESH)
     expected.append(status_url(A))
     wait_until(lambda: driver.evaluate("return fx.calls.length") >= len(expected))
     idle(driver)
@@ -197,18 +218,18 @@ def old_source_guard(driver):
 
 def race(driver, expected, imported_path, use_import):
     driver.evaluate("fx.mode='hold';fx.tag=9")
-    driver.click(REFRESH)
+    scroll_click(driver, REFRESH)
     wait_until(lambda: driver.evaluate("return typeof fx.release==='function'"))
     expected.append(status_url(A))
     requests(driver, expected)
     if use_import:
-        driver.click("#owner-technical")
+        scroll_click(driver, "#owner-technical")
         driver.file("#import-file", imported_path)
         wait_until(lambda: source(driver) == LOCAL, message="local import not installed")
-        driver.click("#owner-back")
+        scroll_click(driver, "#owner-back")
     else:
         driver.evaluate("fx.sha='b'.repeat(40);fx.mode='ok';fx.tag=3")
-        driver.click("#owner-refresh")
+        scroll_click(driver, "#owner-refresh")
         expected.extend([COMMIT, journal_url(B)])
         wait_until(lambda: source(driver) == B, message="new public journal not installed")
     driver.evaluate("fx.release()")
@@ -218,7 +239,7 @@ def race(driver, expected, imported_path, use_import):
     requests(driver, expected)
     if use_import:
         if driver.evaluate("const e=document.querySelector(arguments[0]);return !!e&&!e.disabled&&e.getClientRects().length>0", OPEN):
-            driver.click(OPEN)
+            scroll_click(driver, OPEN)
         idle(driver)
         require(source(driver) == LOCAL and work_url(9) not in links(driver),
                 "import became a verified public observation")
@@ -226,11 +247,44 @@ def race(driver, expected, imported_path, use_import):
         requests(driver, expected)
     else:
         # A detached panel may need opening again. If it is still open, refresh it.
-        driver.click(REFRESH if visible(driver, REFRESH) else OPEN)
+        scroll_click(driver, REFRESH if visible(driver, REFRESH) else OPEN)
         rendered(driver, 3)
         expected.append(status_url(B))
         requests(driver, expected)
         require(work_url(9) not in links(driver), "wrong-revision evidence survived fresh load")
+
+
+def pwa_upgrade_smoke(app, browser, driver_binary):
+    old, new = 'live01-hq-refresh-v5', 'relay11-owner-workers-v6'
+    prefix = 'ssfx-hq-shell-'
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)/'hq'
+        shutil.copytree(app,stage)
+        sw, page = stage/'sw.js', stage/'index.html'
+        newer, html = sw.read_bytes(), page.read_bytes()
+        require(newer.count(new.encode()) == 1, 'release must bump the installed v5 shell key')
+        sw.write_bytes(newer.replace(new.encode(),old.encode()))
+        page.write_text('<!doctype html><meta charset=utf-8><p id="old-shell">v5</p><script>navigator.serviceWorker.register("./sw.js")</script>',encoding='utf-8')
+        for path in (sw,page): os.utime(path,(946684800,946684800))
+        with browser_session(stage,browser,driver_binary) as (d,url,_):
+            d.cdp('Page.addScriptToEvaluateOnNewDocument',{'source':'''const origFetch=window.fetch; window.fetch=function(input,...args){const u=new URL(input instanceof Request?input.url:input,location.href);if(u.origin!==location.origin){sessionStorage.setItem('egress','attempted');return Promise.reject(new Error('external request'));}return origFetch.call(this,input,...args);};'''})
+            d.navigate(url)
+            wait_until(lambda:d.evaluate('return !!navigator.serviceWorker.controller'),seconds=20)
+            require(d.evaluate('return !!document.querySelector("#old-shell")'), 'old fixture not loaded')
+            keys = lambda:d.evaluate_async('const done=arguments[0]; caches.keys().then(done,()=>done([]));')
+            require(prefix+old in keys(), 'v5 not cached')
+            d.evaluate('window.changed=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{window.changed=true},{once:true});')
+            page.write_bytes(html)
+            sw.write_bytes(newer)
+            require(d.evaluate_async('const done=arguments[0];navigator.serviceWorker.getRegistration().then(r=>r.update()).then(()=>done(true),e=>done(String(e)));') is True, 'worker update failed')
+            wait_until(lambda:d.evaluate('return window.changed===true') and set(keys())=={prefix+new},seconds=25,message='controller/cache did not migrate')
+            d.cdp('Network.enable',{})
+            d.cdp('Network.clearBrowserCache',{})
+            d.cdp('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+            d.command('/refresh','POST',{})
+            wait_until(lambda:d.evaluate('return !navigator.onLine && !!navigator.serviceWorker.controller && !document.querySelector("#old-shell") && !!document.querySelector("button#owner-workers")'),message='new offline shell unavailable')
+            scroll_click(d,OPEN)
+            require(d.evaluate('return !document.querySelector("#worker-status-panel").hidden && sessionStorage.getItem("egress")===null'), 'offline team action or zero-fetch invariant failed')
 
 
 def smoke(app, snapshot_path, output, chrome, chromedriver):
@@ -246,7 +300,7 @@ def smoke(app, snapshot_path, output, chrome, chromedriver):
                 expected = start(driver, url, width, height)
                 unchanged = journal_view(driver)
                 driver.evaluate("fx.tag=2")
-                driver.click(REFRESH)
+                scroll_click(driver, REFRESH)
                 rendered(driver, 2)
                 expected.append(status_url(A))
                 requests(driver, expected)
@@ -257,9 +311,10 @@ def smoke(app, snapshot_path, output, chrome, chromedriver):
                     for mode in ("missing", "failure", "invalid", "oversize", "duplicate", "overflow"):
                         failed_request(driver, expected, mode, unchanged)
                 race(driver, expected, local_path, use_import=(iteration == 2))
+    pwa_upgrade_smoke(app,chrome,chromedriver)
     print("RELAY11_HQ_WORKER_SMOKE "+json.dumps({
         "synthetic": True, "viewport_widths": [1440, 390, 320],
-        "flows_per_width": 2, "live_telemetry": False, "identity_verified": False,
+        "flows_per_width": 2, "pwa_upgrade": True, "live_telemetry": False, "identity_verified": False,
         "dispatch": False,
     }, sort_keys=True))
 

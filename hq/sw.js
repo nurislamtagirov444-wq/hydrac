@@ -1,6 +1,6 @@
 /* Cache only the versioned public HQ shell, never imported/private data. */
 "use strict";
-const PREFIX="ssfx-hq-shell-", CACHE=PREFIX+"live01-hq-refresh-v5";
+const PREFIX="ssfx-hq-shell-", CACHE=PREFIX+"relay11-owner-workers-v6";
 const ASSETS=["./index.html","./styles.css","./app.js","./data.js","./manifest.webmanifest","./icons.svg"];
 const URLS=new Set(ASSETS.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener("install",event=>event.waitUntil((async()=>{
