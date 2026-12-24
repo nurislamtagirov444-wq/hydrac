@@ -22,10 +22,13 @@ jobs:
           set -euo pipefail
           git init source
           cd source
+          git config core.autocrlf false
           git remote add origin https://github.com/nurislamtagirov444-wq/hydrac.git
           git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git ls-files --eol architecture-palace/skills/catalog.json
+          test "$(git hash-object --no-filters architecture-palace/skills/catalog.json)" = "$(git rev-parse HEAD:architecture-palace/skills/catalog.json)"
       - name: Verify offline profile CLI
         shell: bash
         working-directory: source/architecture-palace/profile-cli
@@ -46,6 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           git init relay-src
+          git -C relay-src config core.autocrlf false
           git -C relay-src remote add origin https://github.com/nurislamtagirov444-wq/hydrac.git
           git -C relay-src fetch --depth=1 origin 9a1bf6aa1ee90c5205038c740fab435abc6b9288
           git -C relay-src checkout --detach FETCH_HEAD
