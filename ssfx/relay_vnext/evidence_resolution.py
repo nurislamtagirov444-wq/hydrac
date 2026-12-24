@@ -110,6 +110,19 @@ class ResolutionLedger:
         # Reuse gate's pure validators, NOT must_allow_resource_in: pending
         # records must remain held but are precisely what we are reviewing.
         _check_fixture(db)
+        # A collection of standalone fixture tables is not a READY bound
+        # service. Check the real marker on every current transaction before
+        # any resolution schema or audit row can be created.
+        _need("fixture_bound_service_meta" in _names(db),"bound_service_required")
+        try:
+            marker=db.execute("SELECT * FROM main.fixture_bound_service_meta")
+            _need(tuple(col[0] for col in marker.description)==("singleton","version","phase"),
+                  "invalid_bound_service_marker")
+            rows=marker.fetchall()
+        except sqlite3.DatabaseError:
+            raise ResolutionError("invalid_bound_service_marker") from None
+        _need(len(rows)==1 and type(rows[0][0]) is int and type(rows[0][1]) is int
+              and tuple(rows[0])==(1,1,"READY"),"invalid_bound_service_marker")
         contexts=_contexts(db)
         entries=_registry(db,contexts)
         _pending_resources(db,entries)
