@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 from datetime import datetime
+from .coordination import portable_repo_path, text_is_safe, within
 
 _MAX_LIST = 256
 _MAX_TEXT = 4096
@@ -12,11 +13,12 @@ _EXTRA = {"game": {"install", "visual", "performance"}, "app": {"install", "visu
 _CORE = {"build", "functional", "recovery", "security"}
 _KINDS = _CORE.union(*_EXTRA.values())
 _SEVERITIES = {"P0", "P1", "P2", "P3"}
-_PLAN = "schema id revision baseline kind target goal non_goals constraints assumptions alternatives decision coordinator reviewer budget criteria tasks"
+_PLAN = "schema id revision baseline kind target goal non_goals constraints assumptions alternatives decision coordinator reviewer budget minimum_real_flows artifact_min_bytes criteria tasks"
 _TASK = "id owner depends_on paths criteria budget"
 _REVIEW = "plan_digest reviewer result ref findings"
-_RELEASE = "plan_digest source_sha artifact_sha256 target artifact_name artifact_bytes build_id toolchain producer verifier review_ref critical_change prototype_ref defects evidence flows"
-_COMMON = "source_sha artifact_sha256 target mode status observer at_utc run_id ref"
+_RELEASE = "plan_digest source_sha artifact_sha256 target artifact_name artifact_bytes build_id toolchain producer verifier release_review critical_change prototype defects evidence flows"
+_COMMON = "plan_digest source_sha artifact_sha256 target mode status observer at_utc execution_id ref"
+_PROOF = {"build":"build_log", "install":"installation_log", "visual":"render", "performance":"metric", "functional":"execution_log", "recovery":"execution_log", "security":"security_report", "protocol":"protocol_trace"}
 
 
 def _record(value, fields):
@@ -25,7 +27,7 @@ def _record(value, fields):
 
 def _text(value):
     return (type(value) is str and 0 < len(value) <= _MAX_TEXT
-            and bool(value.strip()) and not any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF for c in value))
+            and bool(value.strip()) and text_is_safe(value) and not any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF for c in value))
 
 
 def _int(value):
@@ -55,13 +57,32 @@ def _unique(values):
 def _path(value):
     if not _text(value):
         return None
-    parts = unicodedata.normalize("NFKC", value).replace("\\", "/").split("/")
-    if any(not p or p in {".", ".."} or p != p.strip() or p.endswith(".")
-           or re.search(r'[<>:"|?*]', p)
-           or p.split(".")[0].casefold() in {"con", "prn", "aux", "nul", *("com%d" % i for i in range(1, 10)), *("lpt%d" % i for i in range(1, 10))}
-           for p in parts):
+    path = unicodedata.normalize("NFKC", value).casefold()
+    if not portable_repo_path(value) or not portable_repo_path(path):
         return None
-    return tuple(p.casefold() for p in parts)
+    return path
+
+
+def _scalar(value):
+    return _text(value) or type(value) is bool or (type(value) is int and abs(value) <= 2**53 - 1)
+
+
+def _predicate(value):
+    if not _record(value, "op value") or not _text(value["op"]):
+        return False
+    op, target = value["op"], value["value"]
+    return (op == "eq" and _scalar(target)
+            or op in ("gte", "lte") and type(target) is int and _scalar(target)
+            or op == "reviewed" and target is True)
+
+
+def _matches(predicate, observed):
+    target, op = predicate["value"], predicate["op"]
+    if type(observed) is not type(target):
+        return False
+    if op in ("eq", "reviewed"):
+        return observed == target
+    return observed >= target if op == "gte" else observed <= target
 
 
 def _json_safe(value):
@@ -120,7 +141,8 @@ def _check_plan(plan, review):
     if not all(_text(p[k]) for k in "id kind target goal decision coordinator reviewer".split()):
         return ["Invalid plan text"]
     if (type(p["schema"]) is not int or p["schema"] != 1 or not _int(p["revision"])
-            or not _int(p["budget"]) or not _hash(p["baseline"], 40) or p["kind"] not in _EXTRA):
+            or not _int(p["budget"]) or not _int(p["artifact_min_bytes"])
+            or not _int(p["minimum_real_flows"]) or not 2 <= p["minimum_real_flows"] <= _MAX_LIST or not _hash(p["baseline"], 40) or p["kind"] not in _EXTRA):
         issues.append("Invalid plan header")
     if not (_texts(p["non_goals"], 1) and _texts(p["constraints"], 1)
             and _texts(p["alternatives"], 2) and _unique(p["alternatives"])
@@ -133,8 +155,8 @@ def _check_plan(plan, review):
         issues.append("Unresolved blocking assumption")
 
     if (not _list(p["criteria"]) or not p["criteria"] or not all(
-        _record(c, "id kind expected") and all(_text(c[k]) for k in ("id", "kind", "expected"))
-        and c["kind"] in _KINDS for c in p["criteria"])):
+        _record(c, "id kind expected predicate") and all(_text(c[k]) for k in ("id", "kind", "expected"))
+        and c["kind"] in _KINDS and _predicate(c["predicate"]) for c in p["criteria"])):
         return issues + ["Invalid criteria"]
     ids = [c["id"] for c in p["criteria"]]
     if not _unique(ids) or not (_CORE | _EXTRA.get(p["kind"], set())) <= {c["kind"] for c in p["criteria"]}:
@@ -167,6 +189,8 @@ def _check_plan(plan, review):
                 issues.append("Dependency cycle")
                 break
             remaining -= ready
+    if sum(len(t["paths"]) for t in tasks) > 512:
+        return issues + ["Too many task paths"]
     paths = []
     for task in tasks:
         for value in task["paths"]:
@@ -175,7 +199,7 @@ def _check_plan(plan, review):
                 issues.append("Invalid relative task path")
                 continue
             owner = _key(task["owner"])
-            if any(owner != other and (path[:len(prior)] == prior or prior[:len(path)] == path)
+            if any(owner != other and (within(path, prior) or within(prior, path))
                    for other, prior in paths):
                 issues.append("Overlapping cross-owner task paths")
             paths.append((owner, path))
@@ -209,92 +233,127 @@ def _timestamp(value):
         return False
 
 
-def _current_proof(record, release, forbidden, fields):
+def _current_proof(record, release, fields):
     return (_record(record, _COMMON + " " + fields)
-            and all(_text(record[k]) for k in ("run_id", "ref", "observer"))
-            and _key(record["observer"]) not in forbidden
+            and _json_safe(record)
+            and all(_text(record[k]) for k in ("execution_id", "ref", "observer"))
+            and _hash(record["plan_digest"], 64)
             and _hash(record["source_sha"], 40) and _hash(record["artifact_sha256"], 64)
             and _text(record["target"]) and _timestamp(record["at_utc"])
-            and all(record[k] == release[k] for k in ("source_sha", "artifact_sha256", "target"))
+            and all(record[k] == release[k] for k in ("plan_digest", "source_sha", "artifact_sha256", "target"))
             and record["mode"] == "REAL" and record["status"] in ("PASS", "FAIL"))
 
 
 def _release(plan, review, release):
     gate = assess_plan(plan, review)
     issues = list(gate["issues"])
-    if not _json_safe(release) or not _record(release, _RELEASE):
+    if not _record(release, _RELEASE):
         return _result("PARTIAL", issues + ["Invalid release schema"])
     r = release
     failed = []
-    if not _findings(r["defects"], defect=True):
+    # Establish exact current binding separately from review readiness.
+    if (not _json_safe(plan) or not _record(plan, _PLAN) or not _text(plan["target"])
+            or not _hash(r["plan_digest"], 64) or r["plan_digest"] != plan_digest(plan)
+            or not _hash(r["source_sha"], 40) or not _hash(r["artifact_sha256"], 64)
+            or not _text(r["target"]) or r["target"] != plan["target"]):
+        return _result("PARTIAL", issues + ["Release binding mismatch"])
+    if not _list(r["defects"]):
         issues.append("Invalid defects")
-    elif any(d["open"] and d["severity"] in {"P0", "P1"} for d in r["defects"]):
-        failed.append("Open P0/P1 defect")
-    if gate["verdict"] != "READY":
-        return _result("FAIL" if failed else "PARTIAL", failed + issues)
-    owners = {_key(t["owner"]) for t in plan["tasks"]}
-    if not (_hash(r["plan_digest"], 64) and r["plan_digest"] == plan_digest(plan)
-            and _hash(r["source_sha"], 40) and _hash(r["artifact_sha256"], 64)
-            and r["target"] == plan["target"] and r["review_ref"] == review["ref"]):
-        issues.append("Release binding mismatch")
+    else:
+        for defect in r["defects"]:
+            if not _findings([defect], defect=True):
+                issues.append("Invalid defect")
+            elif defect["open"] and defect["severity"] in {"P0", "P1"}:
+                failed.append("Open P0/P1 defect")
+    if _int(r["artifact_bytes"]) and _int(plan["artifact_min_bytes"]) and r["artifact_bytes"] < plan["artifact_min_bytes"]:
+        failed.append("Artifact below frozen minimum")
     if not (all(_text(r[k]) for k in ("artifact_name", "build_id", "toolchain", "producer", "verifier"))
             and _int(r["artifact_bytes"]) and type(r["critical_change"]) is bool):
         issues.append("Invalid release metadata")
-    if (_text(r["producer"]) and _text(r["verifier"])
-            and _key(r["verifier"]) not in owners | {_key(r["producer"]), _key(plan["coordinator"])}):
-        forbidden = owners | {_key(r["producer"]), _key(plan["coordinator"])}
-    else:
+    owners = {_key(t["owner"]) for t in plan["tasks"] if _record(t, _TASK) and _text(t["owner"])} if _list(plan["tasks"]) else set()
+    forbidden = owners | {_key(plan["coordinator"])} if _text(plan["coordinator"]) else owners
+    if _text(r["producer"]):
+        forbidden.add(_key(r["producer"]))
+    if not _text(r["verifier"]) or _key(r["verifier"]) in forbidden:
         issues.append("Verifier is not independent")
-        forbidden = owners | {_key(plan["coordinator"])}
-    criteria = {c["id"]: c for c in plan["criteria"]}
-    if any(c["kind"] == "visual" for c in criteria.values()) and not _text(r["prototype_ref"]):
-        issues.append("Visual prototype reference missing")
+
+    rr = r["release_review"]
+    if (not _record(rr, "plan_digest source_sha artifact_sha256 verifier status ref at_utc")
+            or not _json_safe(rr) or not _text(rr["verifier"]) or rr["verifier"] != r["verifier"]
+            or _key(rr["verifier"]) in forbidden or not _text(rr["ref"]) or not _timestamp(rr["at_utc"])
+            or not all(rr[k] == r[k] for k in ("plan_digest", "source_sha", "artifact_sha256"))
+            or not _record(review, _REVIEW) or not _text(review["ref"]) or _key(rr["ref"]) == _key(review["ref"])
+            or rr["status"] not in ("PASS", "FAIL")):
+        issues.append("Missing or invalid final release review")
+    elif rr["status"] == "FAIL":
+        failed.append("Final release review failed")
+    criteria = {c["id"]: c for c in plan["criteria"] if _record(c, "id kind expected predicate")
+                and _text(c["id"]) and _text(c["kind"]) and c["kind"] in _PROOF
+                and _text(c["expected"]) and _predicate(c["predicate"])} if _list(plan["criteria"]) else {}
+    proto = r["prototype"]
+    if any(c["kind"] == "visual" for c in criteria.values()):
+        if not _current_proof(proto, r, "proof_kind") or proto["proof_kind"] != "render":
+            issues.append("Actual visual prototype missing")
+        elif proto["status"] == "FAIL":
+            failed.append("Real visual prototype failed")
+        elif _key(proto["observer"]) in forbidden:
+            issues.append("Prototype proof is not independent")
+
     passed = set()
-    proof_runs, proof_refs = set(), set()
+    proof_refs = set()
     if not _list(r["evidence"]):
         issues.append("Invalid criterion evidence")
     else:
         for record in r["evidence"]:
-            if (not _current_proof(record, r, forbidden, "criterion_id expected actual")
-                    or not _text(record["criterion_id"]) or record["criterion_id"] not in criteria
-                    or not _text(record["expected"]) or not _text(record["actual"])):
+            if (not _current_proof(record, r, "run_id criterion_id expected actual observed proof_kind")
+                    or not _text(record["run_id"]) or not _text(record["criterion_id"])
+                    or record["criterion_id"] not in criteria or not _text(record["expected"])
+                    or not _text(record["actual"]) or not _scalar(record["observed"])):
                 issues.append("Incomplete or non-current criterion evidence")
                 continue
             cid = record["criterion_id"]
-            if record["expected"] != criteria[cid]["expected"]:
-                issues.append("Evidence expectation mismatch")
+            criterion = criteria[cid]
+            if record["expected"] != criterion["expected"] or record["proof_kind"] != _PROOF[criterion["kind"]]:
+                issues.append("Evidence expectation or kind mismatch")
                 continue
-            if record["status"] == "FAIL":
+            if record["status"] == "FAIL" or not _matches(criterion["predicate"], record["observed"]):
                 failed.append("Failed real criterion: " + cid)
                 continue
-            run, ref = _key(record["run_id"]), _key(record["ref"])
-            if run in proof_runs or ref in proof_refs:
+            if _key(record["observer"]) in forbidden:
+                issues.append("Criterion proof is not independent")
+                continue
+            ref = _key(record["ref"])
+            if ref in proof_refs:
                 issues.append("Duplicate criterion proof")
                 continue
-            proof_runs.add(run)
             proof_refs.add(ref)
             passed.add(cid)
     if passed != criteria.keys():
         issues.append("Missing real criterion evidence")
-    scenarios, runs, refs = set(), set(), set()
+    scenarios, runs, refs, executions = set(), set(), set(), set()
     if not _list(r["flows"]):
         issues.append("Invalid real-use flows")
     else:
         for flow in r["flows"]:
-            if not _current_proof(flow, r, forbidden, "scenario") or not _text(flow["scenario"]):
+            if not _current_proof(flow, r, "run_id scenario") or not _text(flow["scenario"]) or not _text(flow["run_id"]):
                 issues.append("Incomplete or non-current flow")
                 continue
             if flow["status"] == "FAIL":
                 failed.append("Failed real-use flow")
                 continue
-            scenario, run, ref = map(_key, (flow["scenario"], flow["run_id"], flow["ref"]))
-            if scenario in scenarios or run in runs or ref in refs or run in proof_runs or ref in proof_refs:
+            if _key(flow["observer"]) in forbidden:
+                issues.append("Flow proof is not independent")
+                continue
+            scenario, run, ref, execution = map(_key, (flow["scenario"], flow["run_id"], flow["ref"], flow["execution_id"]))
+            if scenario in scenarios or run in runs or ref in refs or execution in executions or ref in proof_refs:
                 issues.append("Duplicate real-use flow")
                 continue
             scenarios.add(scenario)
             runs.add(run)
             refs.add(ref)
-    if len(scenarios) < (3 if r["critical_change"] is True else 2):
+            executions.add(execution)
+    minimum = plan["minimum_real_flows"] if _int(plan["minimum_real_flows"]) else 2
+    if len(scenarios) < max(minimum, 3 if r["critical_change"] is True else 2):
         issues.append("Insufficient independent real-use flows")
     return _result("FAIL" if failed else "PARTIAL" if issues else "PASS", failed + issues)
 
@@ -305,3 +364,39 @@ def assess_release(plan, review, release):
         return _release(plan, review, release)
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
         return _result("PARTIAL", ["Malformed release record"])
+
+
+def _strict_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate key")
+        value[key] = item
+    return value
+
+
+def main():
+    """Read one explicitly named JSON document; no writes or network."""
+    import argparse
+    parser = argparse.ArgumentParser(description="Structural quality gate")
+    parser.add_argument("record")
+    args = parser.parse_args()
+    verdict = _result("PARTIAL", ["Malformed or oversized JSON input"])
+    try:
+        with open(args.record, "rb") as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("oversized input")
+        record = json.loads(raw.decode("utf-8"), object_pairs_hook=_strict_object)
+        if _record(record, "plan review release"):
+            verdict = assess_release(record["plan"], record["review"], record["release"])
+        elif _record(record, "plan review"):
+            verdict = assess_plan(record["plan"], record["review"])
+    except (OSError, ValueError, UnicodeError, RecursionError):
+        pass
+    print(json.dumps(verdict, ensure_ascii=True))
+    return {"READY": 0, "PASS": 0, "FAIL": 3}.get(verdict["verdict"], 2)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
