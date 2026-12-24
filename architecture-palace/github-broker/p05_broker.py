@@ -15,11 +15,11 @@ class Denied(ValueError):
     """Invalid or unauthorized request; never reinterpret as permission."""
 
 
-def match(value, pattern):
+def match(value: object, pattern: str) -> bool:
     return type(value) is str and re.fullmatch(pattern, value, re.ASCII) is not None
 
 
-def branch(name):
+def branch(name: str) -> bool:
     parts = name.split("/") if type(name) is str else []
     return (0 < len(parts) <= 8 and len(name) <= 120
             and not name.startswith("refs/") and ".." not in name
@@ -45,7 +45,7 @@ class Pins:
             raise Denied("invalid pins; same-repo fixture branches and full distinct SHAs required")
 
 
-def path_ok(path):
+def path_ok(path: str) -> bool:
     if type(path) is not str or len(path) > 160:
         return False
     return all(match(p, r"[A-Za-z0-9_][A-Za-z0-9._-]{0,62}")
@@ -112,20 +112,20 @@ class FixtureRepo:
         self.rows = []
         self.calls = 0
 
-    def require(self, pins):
+    def require(self, pins: Pins) -> None:
         if (type(pins) is not Pins or pins != self.pins
                 or self.refs.get(pins.head_ref) != pins.head_sha
                 or self.refs.get(pins.base_ref) != pins.base_sha):
             raise Denied("repo, branch or revision mismatch")
 
-    def read(self, pins, path, *, side="head"):
+    def read(self, pins: Pins, path: str, *, side: str = "head") -> str:
         self.require(pins)
         if not path_ok(path) or side not in ("head", "base"):
             raise Denied("invalid file selector")
         tree = self.trees[pins.head_sha if side == "head" else pins.base_sha]
         return tree[path]  # absent is not an empty file
 
-    def status(self, pins):
+    def status(self, pins: Pins) -> Status:
         self.require(pins)
         head, base = self.trees[pins.head_sha], self.trees[pins.base_sha]
         changes = tuple(sorted(k for k in head.keys() | base.keys()
@@ -136,7 +136,7 @@ class FixtureRepo:
                  and type(t.state) is TestState else TestState.UNKNOWN)
         return Status(pins, changes, state)
 
-    def diff(self, pins, path):
+    def diff(self, pins: Pins, path: str) -> tuple[str, ...]:
         self.require(pins)
         if not path_ok(path):
             raise Denied("invalid fixture path")
@@ -150,13 +150,13 @@ class FixtureRepo:
             "a/"+path if path in base else "/dev/null",
             "b/"+path if path in head else "/dev/null"))
 
-    def lookup(self, pins):
+    def lookup(self, pins: Pins) -> tuple[Draft, ...]:
         self.require(pins)
         return tuple(row for row in self.rows
                      if (row.pins.repo, row.pins.head_ref, row.pins.base_ref)
                      == (pins.repo, pins.head_ref, pins.base_ref))
 
-    def submit_fixture(self, pins):
+    def submit_fixture(self, pins: Pins) -> None:
         self.require(pins)
         self.calls += 1
         self.rows.append(Draft(len(self.rows)+1, pins, True))
@@ -175,10 +175,10 @@ class FixtureBroker:
           CHECK(state IN ('UNKNOWN','CONFIRMED_FIXTURE')), number INTEGER,
           UNIQUE(repo,head,base))""")
 
-    def close(self):
+    def close(self) -> None:
         self.db.close()
 
-    def authorize(self, pins):
+    def authorize(self, pins: Pins) -> None:
         now = self.clock()
         if not any(type(g) is Grant and g.pins == pins and type(g.expires_at) is int
                    and now < g.expires_at for g in self.grants):
@@ -187,12 +187,12 @@ class FixtureBroker:
         if s.tests is not TestState.PASS or not s.changed_paths:
             raise Denied("exact required fixture test pass and changes required")
 
-    def _identity(self, op, pins):
+    def _identity(self, op: str, pins: Pins) -> str:
         if type(pins) is not Pins or not match(op, r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"):
             raise Denied("invalid operation identity")
         return json.dumps(astuple(pins), separators=(",", ":"))
 
-    def _existing(self, op, pins, encoded):
+    def _existing(self, op: str, pins: Pins, encoded: str) -> Outcome | None:
         row = self.db.execute("SELECT op,pins,state,number FROM p05_guard "
                               "WHERE op=? OR (repo=? AND head=? AND base=?)",
                               (op, pins.repo, pins.head_ref, pins.base_ref)).fetchall()
@@ -202,7 +202,7 @@ class FixtureBroker:
             raise Denied("operation or branch pair already reserved; no retry")
         return Outcome(*row[0][2:])
 
-    def request_draft(self, op, pins):
+    def request_draft(self, op: str, pins: Pins) -> Outcome:
         ident = self._identity(op, pins)
         existing = self._existing(op, pins, ident)
         if existing:
@@ -227,7 +227,7 @@ class FixtureBroker:
         except (OSError, Denied):
             return Outcome("UNKNOWN")
 
-    def reconcile(self, op, pins):
+    def reconcile(self, op: str, pins: Pins) -> Outcome:
         ident = self._identity(op, pins)
         existing = self._existing(op, pins, ident)
         if existing is None:
