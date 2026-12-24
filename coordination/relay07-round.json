@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "round": "RELAY07",
+  "coordinator": "D1",
+  "source_base": "799d65af1c3fe3490259175d2b8e554edaadf018",
+  "owner_goal": "Close necessary local safety and STDIO process verification gaps before any real connector trial.",
+  "assignments": [
+    {
+      "assignee": "D2",
+      "inbox_pr": 3,
+      "branch": "ss/relay07-d2-resolution-ledger",
+      "owned_paths": [
+        "ssfx/relay_vnext/evidence_resolution.py",
+        "tests/test_relay_vnext_evidence_resolution.py"
+      ],
+      "scope": "Implement a source-only trusted local resolution LEDGER supplement without changing Store, service, evidence gate, or any effective release: append immutable per-evidence resolution records retaining original PENDING receipt; atomic exact bound canonical context, historical spent lease, original authorized intake/observer epoch, independent fixture reviewer grant; exact replay no change; conflicting evidence/duplicate-label digest creates persistent quarantine with original evidence refs, not fabricated X; reject wrong scope, stale/unknown/corrupt lineage and SQL failure. Explicit design-only proposed state transition after ledger, no automatic state/hold mutation, no legacy facts adopted as verified. Test-first, independent source, actual tests or explicitly unrun. D1 will later review reducer/gate integration only after precise contract and evidence.",
+      "event": "a-D2-RELAY07-20261224-1113",
+      "challenge": "D2-RELAY07-1113",
+      "base": "799d65af1c3fe3490259175d2b8e554edaadf018"
+    },
+    {
+      "assignee": "D4",
+      "inbox_pr": 9,
+      "branch": null,
+      "owned_paths": [],
+      "scope": "Independent read-only critical review of minimum pending evidence resolution and gate design on exact tested base. Model all 32 C/E/N/L/X sets, ordering, duplicate label different digest, late conflict after RELEASED with successor already CLAIMED or UNKNOWN, immutable current evidence, observer revoke, reject damaged/partial/missing resolution, transaction rollback, race ordering and old service bypass. Propose precise invariant and tests for D1/D2, no implementation, no actual mutation, no provider. Gate must retain unresolved pending/quarantine; no release from incomplete proof.",
+      "event": "a-D4-RELAY07-20261224-1113",
+      "challenge": "D4-RELAY07-1113",
+      "base": "799d65af1c3fe3490259175d2b8e554edaadf018"
+    },
+    {
+      "assignee": "D3",
+      "inbox_pr": 2,
+      "branch": "ss/relay07-d3-stdio-process",
+      "owned_paths": [
+        "tests/test_relay_vnext_stdio_process.py"
+      ],
+      "scope": "Build test-only local OS subprocess/pipe acceptance for already tested ReadOnlyStdio over pure fixture service; two fictional fixed principals on same fresh isolated SQLite fixture, scoped read status and whoami, same-task denied to unauthorized B, revoke while child running then denied, stdout framing, bounded process termination/EOF, only two exposed tools, no task/revision/hold/outbox changes. Test source only (including fixed synthetic child code), never external account/provider/real CLI install/network/ports/credentials or paid services; no edits to existing source. Same OS principal simulation is not separate real account identity. Report exact files and actual tests or explicitly not run.",
+      "event": "a-D3-RELAY07-20261224-1113",
+      "challenge": "D3-RELAY07-1113",
+      "base": "799d65af1c3fe3490259175d2b8e554edaadf018"
+    }
+  ],
+  "constraints": "G1 supervisor only, in chat. G2–G5 RELAY02 pending, no repeat execution. Public synthetic source only, no real provider, credentials, deployment, account settings, port exposure, payments, security bypass or main merge. Preserve existing history, never reassign uncertain external effects."
+}
