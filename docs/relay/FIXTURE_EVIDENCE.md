@@ -48,7 +48,15 @@ RED [19e5fa3](https://github.com/nurislamtagirov444-wq/hydrac/commit/19e5fa3fad8
 
 GREEN [9bb82ff](https://github.com/nurislamtagirov444-wq/hydrac/commit/9bb82ff81c1bebc21517e7d1330a1424ee5c90f7), [run 51517676487 / job 159213769896](https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51517676487/job/159213769896): 146/146, 5.928 с, exit 0. Прежние 97 и 49 новых: 13 MCP фасад (3 локальных инструмента), 7 read-only recovery, 11 scoped inbox/whoami, 10 fixture results/verdicts, 3 authority rotation, 5 D2 regressions. Исторический профиль не менялся. Копия БД только для сверки с неизвестной свежестью. Вердикт имитатора не доказывает байты артефакта, реальный результат или прекращение операций.
 
-Следующий этап: opt-in 7-tool локальный фасад; тесты до реализации. Нагрузочная проверка выше относится только к зафиксированному SHA Store до этапа 2, не к интегрированному сетевому пути.
+## Этап 3b: расширенный локальный MCP-профиль
+
+RED [590b62f](https://github.com/nurislamtagirov444-wq/hydrac/commit/590b62ffeafd7c92e974e3037d05c2f3aae4444a), [run 51518174080 / job 159215416876](https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51518174080/job/159215416876): 154 теста, ровно 8 ожидаемых отказов отсутствующего расширенного профиля, 146 прошли.
+
+GREEN [6ad5375](https://github.com/nurislamtagirov444-wq/hydrac/commit/6ad5375ad24e830321cbbf61bc577fc70188a629), [run 51518514609 / job 159216495940](https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51518514609/job/159216495940): 154/154, 5.299 с. Опциональный явный профиль 7 локальных инструментов, сохранён исходный профиль 3 инструментов; нет public arm/receipt, реальных внешних вызовов или готового сетевого MCP endpoint.
+
+## RELAY03 D4: реальные остановки дочерних процессов
+
+[2f04ac6](https://github.com/nurislamtagirov444-wq/hydrac/commit/2f04ac60935c772336b332d889f8b5b48d5793be), [run 51518860598 / job 159217608860](https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51518860598/job/159217608860): 157/157, 6.116 с; три новые проверки внешнего завершения собственного дочернего процесса до commit submit, до commit arm и после commit arm до ответа. Откат/блокировка/UNKNOWN подтверждены для той же локальной БД, не для реального провайдера или старой копии. Источник D4: [отчёт](https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8022062198). Идёт отдельная историческая регрессия и проверка D3 локального интерфейса. Нагрузочная проверка выше относится только к зафиксированному SHA Store до этапа 2, не к интегрированному сетевому пути.
 
 ## Границы доказательства
 

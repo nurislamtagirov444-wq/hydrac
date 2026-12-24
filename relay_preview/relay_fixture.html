@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Relay · учебная панель</title>
+  <link rel="stylesheet" href="relay_fixture.css">
+  <script src="relay_fixture.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#relay-main">К содержанию</a>
+  <main id="relay-main">
+    <header>
+      <p class="eyebrow">Multibrain HQ · отдельный просмотр</p>
+      <h1>Relay: учебные данные</h1>
+      <p class="notice">Только вымышленные локальные фикстуры. Это не живой мониторинг, не реестр аккаунтов и не управление задачами. Ничего не отправляется.</p>
+      <p id="relay-source">Ожидание учебного снимка.</p>
+    </header>
+    <section aria-labelledby="relay-summary-title">
+      <h2 id="relay-summary-title">Сводка фикстур</h2>
+      <div id="relay-summary"></div>
+      <p>Потраченная попытка не доказывает запуск. Снятое удержание не доказывает приёмку результата.</p>
+    </section>
+    <section aria-labelledby="relay-tasks-title">
+      <h2 id="relay-tasks-title">Задачи</h2>
+      <div class="filters">
+        <label for="relay-state">Состояние
+          <select id="relay-state">
+            <option value="all">Все</option>
+            <option value="QUEUED">В очереди</option>
+            <option value="CLAIMED">Аренда выдана</option>
+            <option value="UNKNOWN">Исход неизвестен</option>
+            <option value="RELEASED">Удержание снято</option>
+            <option value="CONFLICT">Противоречие</option>
+          </select>
+        </label>
+        <label class="check" for="relay-held"><input type="checkbox" id="relay-held"> Только удержанные</label>
+      </div>
+      <p id="relay-count" role="status" aria-live="polite"></p>
+      <div id="relay-cards" class="cards"></div>
+      <p id="relay-error" role="alert" hidden></p>
+    </section>
+    <footer>Исторический журнал З1–З17 не изменяется. Роли, доставка, модель и живые запуски не аттестованы.</footer>
+    <noscript><p>Для локального просмотра включите JavaScript. Никаких задач не отправлено.</p></noscript>
+  </main>
+</body>
+</html>

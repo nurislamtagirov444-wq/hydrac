@@ -1,0 +1,477 @@
+name: Relay vNext historical regression
+on:
+  push:
+    branches: [relay-vnext-fixtures]
+    paths:
+      - .github/workflows/relay-vnext-regression.yml
+permissions:
+  contents: read
+concurrency:
+  group: relay-vnext-regression-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/relay-vnext-fixtures'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact revision without persistent credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Python with the Z6 acceptance versions
+        run: |
+          set -euo pipefail
+          python3.12 -m venv "$RUNNER_TEMP/live01env"
+          cat >"$RUNNER_TEMP/live01-lock.txt" <<'LOCK'
+          PyJWT==2.15.1
+          certifi==2026.11.20
+          cffi==2.1.1
+          charset-normalizer==3.5.3
+          cryptography==51.0.1
+          google-auth==2.63.7
+          idna==3.22
+          pyasn1==0.6.5
+          pyasn1-modules==0.4.2
+          pycparser==3.12
+          requests==2.34.2
+          urllib3==2.8.1
+          LOCK
+          # Refuse drift from the four direct versions in the repository. No extra distributions.
+          python3.12 - <<'PY'
+          import os
+          from pathlib import Path
+          lock=set((Path(os.environ["RUNNER_TEMP"])/"live01-lock.txt").read_text().splitlines())
+          direct={line.strip() for line in Path("requirements-fx.txt").read_text().splitlines() if line.strip() and not line.lstrip().startswith("#")}
+          if not direct or not direct <= lock: raise SystemExit("direct dependency is not in the tested exact lock")
+          PY
+          "$RUNNER_TEMP/live01env/bin/python" -m pip --isolated --disable-pip-version-check install --only-binary=:all: --no-deps -r "$RUNNER_TEMP/live01-lock.txt"
+          "$RUNNER_TEMP/live01env/bin/python" -m pip check
+      - name: Run strict journal CLI and all prior suites on loopback only
+        run: |
+          set -euo pipefail
+          private=$(mktemp -d "$RUNNER_TEMP/live01-test.XXXXXX")
+          mkdir -m 700 "$private/home"
+          cat >"$private/check.py" <<'PY'
+          import json, os, re, socket, subprocess, sys, unittest
+          from pathlib import Path
+          if os.getuid()==0 or {name for _,name in socket.if_nameindex()} != {"lo"}:
+              raise SystemExit("refusing to test outside non-root loopback-only context")
+          sys.path.insert(0,str(Path.cwd()))
+          required=set("""
+          test_account_auth test_account_chat test_agentdesk test_distribution test_gemini_account
+          test_git_v2 test_mobile_bridge test_mobile_inventory test_patch_recovery_v2 test_process_v2
+          test_provider_contract test_queue_v2 test_ss_coordination test_ssfx_batch test_ssfx_relay
+          test_ssfx_relay_kr test_ssfx_task_protocol test_ssfx_journal test_ssfx_task_journal
+          test_ssfx_z6_relay_context test_ssfx_z6_protocol test_ssfx_audit_truth
+          test_ssfx_google_plan test_ssfx_google_queue test_ssfx_google_truth test_ssfx_google_provider
+          test_ssfx_google_ui_queue test_ssfx_google_ui_receipt test_ssfx_watchdog
+          test_ssfx_context_budget test_ssfx_context_benchmark test_ssfx_z11_adversarial test_ssfx_hq_cli
+          test_ssfx_delivery_contract test_ssfx_z13_relay test_ssfx_z13_google test_ssfx_z13_delivery_benchmark
+          test_ssfx_team_policy test_ssfx_tool_router test_ssfx_team_cli test_ssfx_z14_team_stress
+          test_ssfx_z15_continuity test_ssfx_z15_channel test_ssfx_z15_audit test_ssfx_z15_handoff test_ssfx_z15_integration
+          test_ssfx_docker_mcp_doctor test_ssfx_z16_mcp_continuity test_ssfx_z16_connector_inventory test_ssfx_z16_integration
+          test_ssfx_final_audit test_ssfx_final_report test_ssfx_z17_evidence test_ssfx_z17_integration
+          """.split())
+          path=Path("coordination/task-journal.json")
+          tasks=json.loads(path.read_text(encoding="utf-8"))["tasks"]
+          if [t["number"] for t in tasks] != list(range(1,18)): raise SystemExit("Z12 requires owner journal tasks 1..17")
+          result=json.loads(subprocess.check_output([sys.executable,"-m","ssfx.task_journal",str(path)],text=True,timeout=10))
+          expected=next((t["number"] for t in tasks if not t["reported"]), None)
+          if result.get("next_unreported")!=expected or result.get("launches_agents") is not False:
+              raise SystemExit("journal CLI contract changed")
+          files=sorted(Path("tests").glob("test_*.py"))
+          new_required={"test_ssfx_coordination_round","test_ssfx_coordination_view","test_ssfx_coordination_actual","test_ssfx_live_project_isolation","test_ssfx_live_decode_boundaries","test_ssfx_live_process_recovery"}
+          coordination_minimum={"test_ssfx_coordination_round":16,"test_ssfx_coordination_view":12,"test_ssfx_coordination_actual":6,"test_ssfx_live_project_isolation":3,"test_ssfx_live_decode_boundaries":2,"test_ssfx_live_process_recovery":3}
+          for module in ("ssfx/task_journal.py","ssfx/coordination_round.py","ssfx/coordination_view.py"):
+              p=Path(module)
+              if not p.is_file() or p.is_symlink(): raise SystemExit("Required module missing or unsafe: "+module)
+          missing=(required|new_required)-{p.stem for p in files}
+          if missing: raise SystemExit("Required suites missing: "+str(sorted(missing)))
+          total=0
+          prior_count=0
+          new_counts={}
+          extra_cases=0
+          def verified_count(run,expected):
+              counts=re.findall(r"^Ran (\d+) tests? in ",run.stderr,flags=re.MULTILINE)
+              if len(counts)!=1 or int(counts[0])!=expected:
+                  raise SystemExit("Regression method count mismatch")
+              return int(counts[0])
+          for p in files:
+              if p.stem == "test_ssfx_z11_adversarial":
+                  run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
+                                     text=True,capture_output=True,timeout=120)
+                  print(run.stdout,end="")
+                  print(run.stderr,end="")
+                  if run.returncode: raise SystemExit("Z11 harness failed")
+                  rows=[json.loads(line[len("Z11_ADVERSARIAL "):]) for line in run.stdout.splitlines()
+                        if line.startswith("Z11_ADVERSARIAL ")]
+                  if len(rows)!=1: raise SystemExit("Missing or repeated Z11 harness report")
+                  report=rows[0]
+                  expected_cases={"journal":48,"envelope":48,"relay":40,"context":32,
+                                  "watchdog":32,"queue":32,"concurrency":16,"size":16}
+                  if (report["cases_per_family"]!=expected_cases or report["total"]!=264
+                          or report["failures"]!=0 or report["valid_cases"]+report["rejected_cases"]!=264):
+                      raise SystemExit("Z11 adversarial case coverage mismatch")
+                  if "Ran 8 tests" not in run.stderr or "skipped" in run.stderr:
+                      raise SystemExit("Z11 harness test method count changed or skipped")
+                  count=verified_count(run,8)
+                  total+=count
+                  prior_count+=count
+                  extra_cases+=report["total"]
+                  continue
+              if p.stem == "test_ssfx_z13_delivery_benchmark":
+                  run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
+                                     text=True,capture_output=True,timeout=120)
+                  print(run.stdout,end="")
+                  print(run.stderr,end="")
+                  if run.returncode: raise SystemExit("Z13 cross-component benchmark failed")
+                  rows=[json.loads(line[len("Z13_DELIVERY_BENCHMARK "):]) for line in run.stdout.splitlines()
+                        if line.startswith("Z13_DELIVERY_BENCHMARK ")]
+                  if len(rows)!=1: raise SystemExit("Missing or repeated Z13 benchmark report")
+                  report=rows[0]; families={"valid":16,"mismatch":16,"replay_order":16,"unknown_loss":16}
+                  if (report["cases_per_family"]!=families or report["total"]!=64
+                          or report["failures"]!=0 or report["provider_calls"]!=0
+                          or report["tokens_measured"] is not False
+                          or report["provider_latency_measured"] is not False
+                          or report["identity_attested"] is not False
+                          or report["synthetic_only"] is not True):
+                      raise SystemExit("Z13 benchmark count/truth contract")
+                  sizes=report["utf8_bytes"]
+                  if not 0<sizes["packed_bytes"]<sizes["baseline_bytes"] or not sizes["payload_bytes"]>=sizes["packed_bytes"]:
+                      raise SystemExit("Z13 UTF8 byte metric contract")
+                  latency=report["local_latency_ns"]
+                  if set(latency)!=set(families) or any(row["samples"]!=families[k]
+                          or not 0<row["p50"]<=row["p95"] for k,row in latency.items()):
+                      raise SystemExit("Z13 synthetic local latency metric contract")
+                  if "Ran 4 tests" not in run.stderr or "skipped" in run.stderr:
+                      raise SystemExit("Z13 benchmark method count changed or skipped")
+                  count=verified_count(run,4)
+                  total+=count
+                  prior_count+=count
+                  extra_cases+=report["total"]
+                  continue
+              if p.stem == "test_ssfx_z14_team_stress":
+                  run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
+                                     text=True,capture_output=True,timeout=120)
+                  print(run.stdout,end="")
+                  print(run.stderr,end="")
+                  if run.returncode: raise SystemExit("Z14 team stress failed")
+                  rows=[json.loads(line[len("Z14_TEAM_STRESS "):]) for line in run.stdout.splitlines()
+                        if line.startswith("Z14_TEAM_STRESS ")]
+                  families={k:8 for k in ("overlap","stale","unknown","roles","planned",
+                                          "determinism","review","budget")}
+                  if len(rows)!=1: raise SystemExit("Missing or repeated Z14 stress report")
+                  report=rows[0]
+                  if (report["cases_per_family"]!=families or report["total"]!=64
+                          or report["failures"]!=0 or report["provider_calls"]!=0
+                          or report["synthetic_only"] is not True
+                          or report["dispatch_authorized"] is not False
+                          or report["identity_attested"] is not False):
+                      raise SystemExit("Z14 stress coverage/truth mismatch")
+                  if "Ran 8 tests" not in run.stderr or "skipped" in run.stderr:
+                      raise SystemExit("Z14 stress method count changed or skipped")
+                  count=verified_count(run,8)
+                  total+=count
+                  prior_count+=count
+                  extra_cases+=report["total"]
+                  continue
+              if p.stem == "test_ssfx_z15_integration":
+                  run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
+                                     text=True,capture_output=True,timeout=120)
+                  print(run.stdout,end="")
+                  print(run.stderr,end="")
+                  if run.returncode: raise SystemExit("Z15 continuity integration failed")
+                  rows=[json.loads(line[len("Z15_CONTINUITY "):]) for line in run.stdout.splitlines()
+                        if line.startswith("Z15_CONTINUITY ")]
+                  if len(rows)!=1: raise SystemExit("Missing or repeated Z15 continuity report")
+                  report=rows[0]
+                  families={k:8 for k in ("reservation","concurrency","budget","prearm",
+                                          "unknown","channel","handoff","audit")}
+                  if (report["cases_per_family"]!=families or report["total"]!=64
+                          or report["failures"]!=0 or report["provider_calls"]!=0
+                          or report["synthetic_only"] is not True
+                          or report["dispatch_authorized"] is not False
+                          or report["identity_attested"] is not False):
+                      raise SystemExit("Z15 continuity coverage/truth mismatch")
+                  if "Ran 8 tests" not in run.stderr or "skipped" in run.stderr:
+                      raise SystemExit("Z15 integration method count changed or skipped")
+                  count=verified_count(run,8)
+                  total+=count
+                  prior_count+=count
+                  extra_cases+=report["total"]
+                  continue
+              if p.stem == "test_ssfx_z16_integration":
+                  run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
+                                     text=True,capture_output=True,timeout=120)
+                  print(run.stdout,end="")
+                  print(run.stderr,end="")
+                  if run.returncode: raise SystemExit("Z16 cross-layer integration failed")
+                  rows=[json.loads(line[len("Z16_INTEGRATION "):]) for line in run.stdout.splitlines()
+                        if line.startswith("Z16_INTEGRATION ")]
+                  families={k:8 for k in ("doctor_boundary","inventory_route","audit_parity","freshness",
+                                          "authorization","source_integrity","replay","input_bounds")}
+                  if len(rows)!=1: raise SystemExit("Missing or repeated Z16 integration report")
+                  report=rows[0]
+                  if (report["cases_per_family"]!=families or report["total"]!=64
+                          or report["failures"]!=0 or report["provider_calls"]!=0
+                          or report["synthetic_only"] is not True
+                          or report["dispatch_authorized"] is not False
+                          or report["identity_attested"] is not False
+                          or report["gateway_started"] is not False):
+                      raise SystemExit("Z16 integration coverage/truth mismatch")
+                  if "Ran 8 tests" not in run.stderr or "skipped" in run.stderr:
+                      raise SystemExit("Z16 integration method count changed or skipped")
+                  count=verified_count(run,8)
+                  total+=count
+                  prior_count+=count
+                  extra_cases+=report["total"]
+                  continue
+              if p.stem == "test_ssfx_z17_integration":
+                  run=subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",p.name,"-v"],
+                                     text=True,capture_output=True,timeout=120)
+                  print(run.stdout,end="")
+                  print(run.stderr,end="")
+                  if run.returncode: raise SystemExit("Z17 report integration failed")
+                  rows=[json.loads(line[len("Z17_INTEGRATION "):]) for line in run.stdout.splitlines()
+                        if line.startswith("Z17_INTEGRATION ")]
+                  families={k:8 for k in ("source_binding","journal_truth","link_parity","visual_truth",
+                                          "unsafe_input","acceptance","determinism","publication")}
+                  if len(rows)!=1: raise SystemExit("Missing or repeated Z17 integration report")
+                  report=rows[0]
+                  if (report["cases_per_family"]!=families or report["total"]!=64
+                          or report["failures"]!=0 or report["provider_calls"]!=0
+                          or report["actual_public_inputs"] is not True
+                          or report["links_fetched"] is not False
+                          or report["dispatch_authorized"] is not False
+                          or report["identity_attested"] is not False):
+                      raise SystemExit("Z17 report integration coverage/truth mismatch")
+                  if "Ran 8 tests" not in run.stderr or "skipped" in run.stderr:
+                      raise SystemExit("Z17 integration method count changed or skipped")
+                  count=verified_count(run,8)
+                  total+=count
+                  prior_count+=count
+                  extra_cases+=report["total"]
+                  continue
+              suite=unittest.TestLoader().discover("tests",pattern=p.name)
+              minimum={"test_ssfx_z15_continuity":17,"test_ssfx_z15_channel":16,
+                       "test_ssfx_z15_audit":11,"test_ssfx_z15_handoff":6,
+                       "test_ssfx_docker_mcp_doctor":17,"test_ssfx_z16_mcp_continuity":22,
+                       "test_ssfx_z16_connector_inventory":11,
+                       "test_ssfx_final_audit":16,"test_ssfx_final_report":14,
+                       "test_ssfx_z17_evidence":7}.get(p.stem,1)
+              if suite.countTestCases()<minimum: raise SystemExit("Required suite coverage reduced: "+p.name)
+              result=unittest.TextTestRunner(verbosity=2).run(suite)
+              if not result.wasSuccessful() or result.skipped:
+                  raise SystemExit("Failure or skipped tests: "+p.name)
+              total+=result.testsRun
+              if p.stem in required:
+                  prior_count+=result.testsRun
+              elif p.stem in new_required:
+                  new_counts[p.stem]=result.testsRun
+          if prior_count<480: raise SystemExit("Prior Python regression count shrank")
+          if set(new_counts)!=new_required or any(new_counts[name]<minimum for name,minimum in coordination_minimum.items()):
+              raise SystemExit("Required coordination suite count shrank")
+          if sum(new_counts.values())<42 or prior_count+sum(new_counts.values())<522 or total<522:
+              raise SystemExit("Prior integrated Python regression count shrank")
+          if extra_cases!=584: raise SystemExit("Prior benchmark cases count mismatch")
+          print("LIVE01_PYTHON "+json.dumps(dict(prior_named=prior_count,new_named=new_counts,total_named=total,prior_modules=len(required),prior_additional_cases=extra_cases,live_claims=False),sort_keys=True))
+          print("PASS:",total,"tests from",len(files),"modules; journal validated; offline fixtures only, no live model/effort attestation.")
+          PY
+          # Imports/tests run as the normal runner UID, without inherited secrets, privilege elevation or external network interfaces.
+          sudo unshare --net -- /bin/bash -ceu 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i HOME="$3/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 "$4" "$3/check.py"' -- "$(id -u)" "$(id -g)" "$private" "$RUNNER_TEMP/live01env/bin/python"
+      - name: Run existing staging and HQ Node suites in loopback-only context
+        run: |
+          set -euo pipefail
+          nodebin=$(command -v node)
+          private=$(mktemp -d "$RUNNER_TEMP/live01-node.XXXXXX")
+          mkdir -m 700 "$private/home"
+          cat >"$private/check-node.sh" <<'SH'
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(ip -o link show | wc -l)" = 1
+          test -d /sys/class/net/lo
+          node="$1"; private="$2"
+          "$node" --test integrations/aninexus/google-stage.test.cjs | tee "$private/staging.log"
+          "$node" --test tests/test_hq_app.test.cjs | tee "$private/hq.log"
+          python3.12 - "$private/staging.log" "$private/hq.log" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          counts={}
+          for key,path,minimum in zip(("staging","hq"),sys.argv[1:],(10,20)):
+              text=Path(path).read_text(encoding="utf-8")
+              def summary(field):
+                  matches=re.findall(r"^# "+field+r" (\d+)\s*$",text,re.MULTILINE)
+                  if len(matches)!=1: raise SystemExit("Node summary absent or ambiguous: "+field)
+                  return int(matches[0])
+              tests=summary("tests")
+              if tests<minimum or summary("pass")!=tests or summary("fail")!=0 or summary("skipped")!=0 or summary("cancelled")!=0 or summary("todo")!=0:
+                  raise SystemExit("Node regression coverage or result mismatch: "+key)
+              counts[key]=tests
+          print("LIVE01_NODE "+json.dumps(dict(prior_named=counts,total_named=sum(counts.values()),live_claims=False),sort_keys=True))
+          PY
+          SH
+          # Each suite runs without inherited credentials, extra groups, or external network interfaces.
+          sudo unshare --net -- /bin/bash -ceu 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i HOME="$3/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 /bin/bash "$3/check-node.sh" "$4" "$3"' -- "$(id -u)" "$(id -g)" "$private" "$nodebin"
+      - name: Run real HQ browser smoke in non-root loopback-only namespace
+        run: |
+          set -euo pipefail
+          browser=$(command -v google-chrome || command -v google-chrome-stable)
+          driver=$(command -v chromedriver || printf '%s/chromedriver' "${CHROMEWEBDRIVER:-/usr/local/share/chromedriver-linux64}")
+          test -x "$browser" && test -x "$driver"
+          chrome_version=$("$browser" --version)
+          driver_version=$("$driver" --version)
+          printf '%s\n%s\n' "$chrome_version" "$driver_version"
+          browser_major=$(printf '%s\n' "$chrome_version" | grep -oE '[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+' | cut -d. -f1)
+          driver_major=$(printf '%s\n' "$driver_version" | grep -oE '[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+' | cut -d. -f1)
+          test -n "$browser_major" && test "$browser_major" = "$driver_major"
+          private=$(mktemp -d "$RUNNER_TEMP/live01-browser.XXXXXX")
+          mkdir -m 700 "$private/home"
+          cat >"$private/check-hq.sh" <<'SH'
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(ip -o link show | wc -l)" = 1
+          test -d /sys/class/net/lo
+          python="$1"; browser="$2"; driver="$3"; private="$4"; revision="$5"; observed_at="$6"
+          "$python" -m ssfx.hq_cli snapshot --journal coordination/task-journal.json --revision "$revision" --observed-at "$observed_at" > "$private/snapshot.json"
+          "$python" -m ssfx.hq_cli status --journal coordination/task-journal.json --revision "$revision" --observed-at "$observed_at" > "$private/status.json"
+          "$python" - "$private/status.json" <<'PY'
+          import json,sys
+          status=json.load(open(sys.argv[1], encoding="utf-8"))
+          assert status["task_count"]==17 and status["reported_count"]==17
+          assert status["planned_workers"]==17 and status["verified_live_workers"] is None
+          assert status["launches_agents"] is False and status["evidence_verified_here"] is False
+          print("PASS: LIVE-01 HQ local CLI status, no live claims")
+          PY
+          "$python" tests/hq_smoke.py hq "$private/snapshot.json" dist/hq-live-01 "$browser" "$driver" | tee "$private/hq-browser.log"
+          "$python" - "$private/hq-browser.log" <<'PY'
+          import json,struct,sys
+          from pathlib import Path
+          lines=Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+          def get_report(prefix):
+              rows=[json.loads(line[len(prefix):]) for line in lines if line.startswith(prefix)]
+              if len(rows)!=1: raise SystemExit("Missing or repeated HQ browser report: "+prefix)
+              return rows[0]
+          previous=get_report("Z12_HQ_BROWSER ")
+          if previous["tasks"]!=17 or previous["owner_refresh_reports"]!=17 or previous["live_provider_calls"] is not False or previous["owner_refresh_mocked_public_snapshot"] is not True or previous["offline_reload"] is not True or previous["owner_manual_copy_only"] is not True:
+              raise SystemExit("Prior HQ browser report truth/coverage contract")
+          current=get_report("LIVE01_HQ_BROWSER ")
+          flags=("busy_deduplicated","failure_preserved","owner_navigation","technical_navigation","visual_geometry","public_fetch_mocked")
+          if current["canonical_reports"]!=17 or current["startup_refresh_passes"]!=2 or current["manual_refresh_passes"]!=2 or current["live_provider_calls"] is not False or any(current[k] is not True for k in flags):
+              raise SystemExit("LIVE-01 HQ browser report truth/coverage contract")
+          for prefix in ("hq-","hq-live-"):
+              for suffix,shape in (("desktop.png",(1440,900)),("technical.png",(1440,900)),("mobile.png",(390,844))):
+                  name=prefix+suffix
+                  data=(Path("dist/hq-live-01")/name).read_bytes()
+                  if len(data)<=1024 or data[:8]!=b"\x89PNG\r\n\x1a\n" or data[12:16]!=b"IHDR" or struct.unpack(">II",data[16:24])!=shape:
+                      raise SystemExit("Missing or invalid real screenshot: "+name)
+          print("LIVE01_HQ_GATE "+json.dumps(dict(canonical_reported=17,browser="chromium",screenshots=6,live_provider_calls=False,public_snapshot_mocked=True),sort_keys=True))
+          PY
+          "$python" - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root=Path("hq")
+          runtime={"index.html","styles.css","app.js","data.js","manifest.webmanifest","sw.js","icons.svg"}
+          expected=runtime|{"ARCHITECTURE.md"}
+          actual={p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+          assert actual==expected, "unexpected HQ source file set: "+str(actual)
+          import json
+          manifest=json.loads((root/"manifest.webmanifest").read_text(encoding="utf-8"))
+          assert manifest["start_url"]=="./index.html" and manifest["scope"]=="./"
+          assert manifest["display"]=="standalone" and manifest["icons"][0]["src"]=="./icons.svg"
+          out=Path("dist/hq-live-01/hq-pwa-source.zip")
+          with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(expected): z.write(root/path,path)
+          with zipfile.ZipFile(out) as z:
+              assert set(z.namelist())==expected and z.testzip() is None
+          print("PASS: HQ PWA source archive validated")
+          PY
+          SH
+          # Actual browser and WebDriver run as the ordinary UID without inherited credentials;
+          # only synthetic/public checked-in app assets served from the local network.
+          sudo unshare --net -- /bin/bash -ceu 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i HOME="$3/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 /bin/bash "$3/check-hq.sh" "$4" "$5" "$6" "$3" "$7" "$8"' -- "$(id -u)" "$(id -g)" "$private" "$RUNNER_TEMP/live01env/bin/python" "$browser" "$driver" "$(git rev-parse HEAD)" "$(date -u -d @"$(git show -s --format=%ct HEAD)" +%Y-%m-%dT%H:%M:%SZ)"
+      - name: Upload HQ screenshot and PWA archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: live01-hq-browser-and-pwa
+          path: |
+            dist/hq-live-01/hq-desktop.png
+            dist/hq-live-01/hq-technical.png
+            dist/hq-live-01/hq-mobile.png
+            dist/hq-live-01/hq-live-desktop.png
+            dist/hq-live-01/hq-live-technical.png
+            dist/hq-live-01/hq-live-mobile.png
+            dist/hq-live-01/hq-pwa-source.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Run separate synthetic Relay preview Node and browser gates
+        run: |
+          set -euo pipefail
+          nodebin=$(command -v node)
+          browser=$(command -v google-chrome || command -v google-chrome-stable)
+          driver=$(command -v chromedriver || printf '%s/chromedriver' "${CHROMEWEBDRIVER:-/usr/local/share/chromedriver-linux64}")
+          test -x "$browser" && test -x "$driver"
+          private=$(mktemp -d "$RUNNER_TEMP/relay-preview.XXXXXX")
+          mkdir -m 700 "$private/home"
+          cat >"$private/check-preview.sh" <<'SH'
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(ip -o link show | wc -l)" = 1
+          test -d /sys/class/net/lo
+          node="$1"; python="$2"; browser="$3"; driver="$4"; private="$5"
+          "$node" --test tests/test_relay_hq_fixture.test.cjs | tee "$private/node.log"
+          "$python" - "$private/node.log" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          text=Path(sys.argv[1]).read_text(encoding="utf-8")
+          expected={"tests":7,"pass":7,"fail":0,"skipped":0,"cancelled":0,"todo":0}
+          for field, number in expected.items():
+              rows=re.findall(r"^# "+field+r" (\d+)\s*$",text,re.MULTILINE)
+              if len(rows)!=1 or int(rows[0])!=number:
+                  raise SystemExit("Relay preview Node count/result mismatch: "+field)
+          print("RELAY_PREVIEW_NODE "+json.dumps(dict(expected,fixture_only=True),sort_keys=True))
+          PY
+          "$python" tests/relay_preview_smoke.py relay_preview dist/relay-preview "$browser" "$driver" | tee "$private/browser.log"
+          "$python" - "$private/browser.log" <<'PY'
+          import json,struct,sys
+          from pathlib import Path
+          prefix="RELAY_PREVIEW_BROWSER "
+          rows=[json.loads(line[len(prefix):]) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+                if line.startswith(prefix)]
+          if len(rows)!=1: raise SystemExit("Missing or repeated Relay browser report")
+          report=rows[0]
+          positives=("passed","fixture_only","overview_filter_reset","held_filter",
+                     "empty_intersection_reset","keyboard_tab_focus","loopback_only")
+          negatives=("horizontal_overflow","external_resource_references","live_provider_calls")
+          if (any(report.get(k) is not True for k in positives)
+                  or any(report.get(k) is not False for k in negatives)
+                  or report.get("real_browser")!="chromium" or report.get("screenshots")!=3
+                  or report.get("viewport_pixels")!=[[1440,900],[390,844],[320,720]]):
+              raise SystemExit("Relay fixture browser contract mismatch")
+          directory=Path("dist/relay-preview")
+          shapes={"relay-preview-desktop.png":(1440,900),"relay-preview-mobile.png":(390,844),
+                  "relay-preview-narrow.png":(320,720)}
+          if {p.name for p in directory.glob("*.png")}!=set(shapes):
+              raise SystemExit("Wrong preview screenshot set")
+          for name,shape in shapes.items():
+              data=(directory/name).read_bytes()
+              if (len(data)<=1024 or data[:8]!=b"\x89PNG\r\n\x1a\n" or data[12:16]!=b"IHDR"
+                      or struct.unpack(">II",data[16:24])!=shape):
+                  raise SystemExit("Invalid real preview screenshot: "+name)
+          print("RELAY_PREVIEW_GATE "+json.dumps(dict(node_tests=7,browser="chromium",screenshots=3,
+                                                     fixture_only=True,live_provider_calls=False),sort_keys=True))
+          PY
+          SH
+          # Identical approved loopback namespace pattern; ordinary UID and
+          # cleared environment for both the Node and real browser processes.
+          sudo unshare --net -- /bin/bash -ceu 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i HOME="$3/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 /bin/bash "$3/check-preview.sh" "$4" "$5" "$6" "$7" "$3"' -- "$(id -u)" "$(id -g)" "$private" "$nodebin" "$RUNNER_TEMP/live01env/bin/python" "$browser" "$driver"
+      - name: Upload real Relay preview screenshots separately
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: relay-vnext-preview-browser
+          path: |
+            dist/relay-preview/relay-preview-desktop.png
+            dist/relay-preview/relay-preview-mobile.png
+            dist/relay-preview/relay-preview-narrow.png
+          if-no-files-found: error
+          retention-days: 7
