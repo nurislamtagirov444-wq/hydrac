@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "round": "QUALITY-HARNESS-02",
+  "authorizations": [
+    {
+      "repo": "nurislamtagirov444-wq/hydrac",
+      "actor": "D2",
+      "mailbox_pr": 3,
+      "reply_pr": 4,
+      "intent": "quality02-D2-20261224-1730",
+      "source": "73fea1c2a2866ee17f8bccf536d1c0f57bc3c65f",
+      "manifest_commit": "44000a5f76ddf2ecafe11fce074c29781c312a51",
+      "manifest_blob": "eea9165a4a900a1ee4caeb708d289b6cec84e241",
+      "scope_sha256": "f2bccffbfa8fbf5a3fbd4eb93ac0f09f4e4381a768efeb754c4dcea9227d5717",
+      "assignment_event": "a-D2-QUALITY02-ASSIGN-20261224-1730",
+      "assignment_challenge": "D2-QUALITY02-ASSIGN-1730",
+      "early_event": "a-D2-QUALITY02-ACK-20261224-1730",
+      "early_challenge": "D2-QUALITY02-ACK-1730",
+      "result_event": "a-D2-QUALITY02-RESULT-20261224-1730",
+      "result_challenge": "D2-QUALITY02-RESULT-1730",
+      "expires_at": 1798117200
+    },
+    {
+      "repo": "nurislamtagirov444-wq/hydrac",
+      "actor": "D3",
+      "mailbox_pr": 2,
+      "reply_pr": 4,
+      "intent": "quality02-D3-20261224-1730",
+      "source": "73fea1c2a2866ee17f8bccf536d1c0f57bc3c65f",
+      "manifest_commit": "44000a5f76ddf2ecafe11fce074c29781c312a51",
+      "manifest_blob": "eea9165a4a900a1ee4caeb708d289b6cec84e241",
+      "scope_sha256": "620989681412be93df49f565e8430a8d0377b27357a12e9e439a077654a18fd5",
+      "assignment_event": "a-D3-QUALITY02-ASSIGN-20261224-1730",
+      "assignment_challenge": "D3-QUALITY02-ASSIGN-1730",
+      "early_event": "a-D3-QUALITY02-ACK-20261224-1730",
+      "early_challenge": "D3-QUALITY02-ACK-1730",
+      "result_event": "a-D3-QUALITY02-RESULT-20261224-1730",
+      "result_challenge": "D3-QUALITY02-RESULT-1730",
+      "expires_at": 1798117200
+    },
+    {
+      "repo": "nurislamtagirov444-wq/hydrac",
+      "actor": "D4",
+      "mailbox_pr": 9,
+      "reply_pr": 4,
+      "intent": "quality02-D4-20261224-1730",
+      "source": "73fea1c2a2866ee17f8bccf536d1c0f57bc3c65f",
+      "manifest_commit": "44000a5f76ddf2ecafe11fce074c29781c312a51",
+      "manifest_blob": "eea9165a4a900a1ee4caeb708d289b6cec84e241",
+      "scope_sha256": "1e3a62806e6f02d7361e13eb10296a87a2e995d9e6ec07d9fb9ed779e8ab959f",
+      "assignment_event": "a-D4-QUALITY02-ASSIGN-20261224-1730",
+      "assignment_challenge": "D4-QUALITY02-ASSIGN-1730",
+      "early_event": "a-D4-QUALITY02-ACK-20261224-1730",
+      "early_challenge": "D4-QUALITY02-ACK-1730",
+      "result_event": "a-D4-QUALITY02-RESULT-20261224-1730",
+      "result_challenge": "D4-QUALITY02-RESULT-1730",
+      "expires_at": 1798117200
+    }
+  ]
+}
