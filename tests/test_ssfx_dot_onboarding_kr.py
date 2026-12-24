@@ -163,6 +163,14 @@ class OnboardingKR(unittest.TestCase):
         c = fixture()
         c["ack"]["outcome"] = "UNKNOWN"
         self.assert_closed(c)
+        for key in fixture()["ack"]:
+            c = fixture()
+            del c["ack"][key]
+            self.assert_closed(c)
+        c = fixture()
+        c["observed_input"]["id"] = "999999999999999998"
+        c["observed_reply"]["id"] = "999999999999999999"
+        self.assert_positive(c)
 
     def test_trusted_time_and_unedited_observations(self):
         before = "2024-02-29T11:59:59Z"
@@ -229,8 +237,9 @@ class OnboardingKR(unittest.TestCase):
         for prior in ("unknown", "expired", "cancelled", "revoked", "correlated"):
             with self.subTest(prior=prior):
                 c = fixture()
-                c["history"] = [dict(record(c), outcome=prior)]
                 c["prior_outcome"] = prior
+                self.assert_closed(c)  # No phase-only recovery, even before a history lookup.
+                c["history"] = [dict(record(c), outcome=prior)]
                 self.assert_closed(c)
                 # Same request again must not grant fresh correlation/retry.
                 self.assert_closed(c)
