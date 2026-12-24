@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "round": "ASTRA63-Z3-FIX",
+  "authorizations": [
+    {
+      "repo": "nurislamtagirov444-wq/hydrac",
+      "actor": "D2",
+      "mailbox_pr": 3,
+      "reply_pr": 4,
+      "intent": "z3fix-D2-20261224-1521",
+      "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4",
+      "manifest_commit": "6237f1f9392456832799a52e61bc964479c3782d",
+      "manifest_blob": "ca95ac4786bc990c2ecf4f26badb32d552fac79f",
+      "scope_sha256": "ce00f8d961568cfeb8e0c0aba6265b03e39dc06f8763ef15928fbcc952675e87",
+      "assignment_event": "a-D2-Z3FIX-ASSIGN-20261224-1521",
+      "assignment_challenge": "D2-Z3FIX-ASSIGN-1521",
+      "early_event": "a-D2-Z3FIX-ACK-20261224-1521",
+      "early_challenge": "D2-Z3FIX-ACK-1521",
+      "result_event": "a-D2-Z3FIX-RESULT-20261224-1521",
+      "result_challenge": "D2-Z3FIX-RESULT-1521",
+      "expires_at": 1798110000
+    },
+    {
+      "repo": "nurislamtagirov444-wq/hydrac",
+      "actor": "D3",
+      "mailbox_pr": 2,
+      "reply_pr": 4,
+      "intent": "z3fix-D3-20261224-1521",
+      "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4",
+      "manifest_commit": "6237f1f9392456832799a52e61bc964479c3782d",
+      "manifest_blob": "ca95ac4786bc990c2ecf4f26badb32d552fac79f",
+      "scope_sha256": "6fd61d457d4341dbc148f6dd0c652fcf5dd258f49066abec330c1a3e237ce762",
+      "assignment_event": "a-D3-Z3FIX-ASSIGN-20261224-1521",
+      "assignment_challenge": "D3-Z3FIX-ASSIGN-1521",
+      "early_event": "a-D3-Z3FIX-ACK-20261224-1521",
+      "early_challenge": "D3-Z3FIX-ACK-1521",
+      "result_event": "a-D3-Z3FIX-RESULT-20261224-1521",
+      "result_challenge": "D3-Z3FIX-RESULT-1521",
+      "expires_at": 1798110000
+    },
+    {
+      "repo": "nurislamtagirov444-wq/hydrac",
+      "actor": "D4",
+      "mailbox_pr": 9,
+      "reply_pr": 4,
+      "intent": "z3fix-D4-20261224-1521",
+      "source": "b276e86c6f48b179ee7413756b934eb8dd8b75a4",
+      "manifest_commit": "6237f1f9392456832799a52e61bc964479c3782d",
+      "manifest_blob": "ca95ac4786bc990c2ecf4f26badb32d552fac79f",
+      "scope_sha256": "2805ea154e5f08b34efe057db7894534228d8536ba92ca65fb37118d97aaab9f",
+      "assignment_event": "a-D4-Z3FIX-ASSIGN-20261224-1521",
+      "assignment_challenge": "D4-Z3FIX-ASSIGN-1521",
+      "early_event": "a-D4-Z3FIX-ACK-20261224-1521",
+      "early_challenge": "D4-Z3FIX-ACK-1521",
+      "result_event": "a-D4-Z3FIX-RESULT-20261224-1521",
+      "result_challenge": "D4-Z3FIX-RESULT-1521",
+      "expires_at": 1798110000
+    }
+  ]
+}
