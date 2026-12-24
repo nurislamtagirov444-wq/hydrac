@@ -25,6 +25,7 @@ preserve intake despite later grant revocation. No actual provider, external
 receipt/source verification, transport, permission or identity attestation.
 """
 from dataclasses import astuple, dataclass
+from pathlib import Path
 import re
 
 from .security import HostIdentity, SecurityError, authorize, _identifier, _integer
@@ -148,6 +149,12 @@ class EvidenceRegistry:
 
     def _require_tx(self, db):
         _need(db.in_transaction, "transaction_required")
+        # Guard accidental cross-file helper use. Path equality is not an
+        # inode incarnation or stale-copy attestation.
+        main = next((r[2] for r in db.execute("PRAGMA database_list")
+                     if r[1] == "main"), None)
+        _need(type(main) is str and bool(main)
+              and Path(main).absolute().as_uri() == self._store._uri, "wrong_store")
         _need(db.execute("PRAGMA foreign_keys").fetchone()[0] == 1,
               "foreign_keys_required")
         names = {r[0] for r in db.execute(
