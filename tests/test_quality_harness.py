@@ -17,7 +17,13 @@ def make_plan(kind="game"):
         "site": ["visual", "performance"], "cli": [], "orchestration": ["protocol"],
     }
     kinds = ["build", "functional", "recovery", "security"] + extras[kind]
-    criteria = [{"id": name, "kind": name, "expected": f"{name} succeeds"} for name in kinds]
+    criteria = [
+        {"id": name, "kind": name, "expected": f"{name} succeeds",
+         "predicate": ({"op": "gte", "value": 30} if name == "performance" else
+                       {"op": "reviewed", "value": True} if name == "visual" else
+                       {"op": "eq", "value": "ok"})}
+        for name in kinds
+    ]
     return {
         "schema": 1, "id": "test-project", "revision": 1, "baseline": BASE,
         "kind": kind, "target": TARGET, "goal": "Deliver an installable product",
@@ -25,7 +31,7 @@ def make_plan(kind="game"):
         "assumptions": [{"text": "Test device available", "blocking": False}],
         "alternatives": ["Reuse existing engine", "Replace existing engine"],
         "decision": "Reuse existing engine", "coordinator": "D1", "reviewer": "QA1",
-        "budget": 10, "criteria": criteria,
+        "budget": 10, "minimum_real_flows": 2, "artifact_min_bytes": 100_000_000, "criteria": criteria,
         "tasks": [
             {"id": "T1", "owner": "D2", "depends_on": [], "paths": ["src/core.py"],
              "criteria": ["build", "functional"], "budget": 4},
@@ -40,22 +46,37 @@ def make_review(plan):
             "ref": "review-001", "findings": []}
 
 
+PROOF_KIND = {
+    "build": "build_log", "install": "installation_log", "visual": "render",
+    "performance": "metric", "functional": "execution_log", "recovery": "execution_log",
+    "security": "security_report", "protocol": "protocol_trace",
+}
+
+
 def make_release(plan, review):
-    common = {"source_sha": SOURCE, "artifact_sha256": ARTIFACT, "target": plan["target"],
+    common = {"plan_digest": plan_digest(plan), "source_sha": SOURCE, "artifact_sha256": ARTIFACT, "target": plan["target"],
               "mode": "REAL", "status": "PASS", "observer": "QA2", "at_utc": "2026-12-24T11:00:00Z"}
     return {
         "plan_digest": plan_digest(plan), "source_sha": SOURCE, "artifact_sha256": ARTIFACT,
         "target": plan["target"], "artifact_name": "release.apk", "artifact_bytes": 200_000_000,
         "build_id": "build-1", "toolchain": "Godot 4.7.2", "producer": "D2", "verifier": "QA2",
-        "review_ref": review["ref"], "critical_change": False, "prototype_ref": "prototype-1",
+        "release_review": {
+            "plan_digest": plan_digest(plan), "source_sha": SOURCE, "artifact_sha256": ARTIFACT,
+            "verifier": "QA2", "status": "PASS", "ref": "release-review-1",
+            "at_utc": "2026-12-24T11:10:00Z",
+        },
+        "critical_change": False,
+        "prototype": (dict(common, proof_kind="render", ref="prototype-1", execution_id="proto-exec-1")
+                      if any(c["kind"] == "visual" for c in plan["criteria"]) else None),
         "defects": [],
         "evidence": [
             dict(common, criterion_id=c["id"], run_id=f"evidence-{idx}", expected=c["expected"],
-                 actual=c["expected"], ref=f"proof-{idx}") for idx, c in enumerate(plan["criteria"])
+                 actual=c["expected"], ref=f"proof-{idx}", execution_id=f"evidence-exec-{idx}",
+                 observed=c["predicate"]["value"], proof_kind=PROOF_KIND[c["kind"]]) for idx, c in enumerate(plan["criteria"])
         ],
         "flows": [
-            dict(common, run_id="flow-1", scenario="Fresh install and complete goal", ref="flow-proof-1"),
-            dict(common, run_id="flow-2", scenario="Resume saved game and complete goal", ref="flow-proof-2"),
+            dict(common, run_id="flow-1", execution_id="flow-exec-1", scenario="Fresh install and complete goal", ref="flow-proof-1"),
+            dict(common, run_id="flow-2", execution_id="flow-exec-2", scenario="Resume saved game and complete goal", ref="flow-proof-2"),
         ],
     }
 
@@ -125,7 +146,7 @@ class QualityHarnessTests(unittest.TestCase):
     def test_third_independent_real_pass_required_after_critical_change(self):
         self.release["critical_change"] = True
         self.release_verdict("PARTIAL")
-        third = dict(self.release["flows"][0], run_id="flow-3", ref="flow-proof-3",
+        third = dict(self.release["flows"][0], run_id="flow-3", execution_id="flow-exec-3", ref="flow-proof-3",
                      scenario="Recover after interruption and complete goal")
         self.release["flows"].append(third)
         self.release_verdict("PASS")
@@ -179,7 +200,7 @@ class QualityHarnessTests(unittest.TestCase):
         self.plan_verdict("BLOCKED")
 
     def test_bool_is_not_valid_plan_integer(self):
-        for field in ("schema", "revision", "budget"):
+        for field in ("schema", "revision", "budget", "artifact_min_bytes", "minimum_real_flows"):
             with self.subTest(field=field):
                 self.plan = make_plan()
                 self.plan[field] = True
@@ -216,7 +237,7 @@ class QualityHarnessTests(unittest.TestCase):
                 self.release_verdict("PARTIAL")
 
     def test_missing_visual_prototype_ref_prevents_pass(self):
-        self.release["prototype_ref"] = ""
+        self.release["prototype"] = None
         self.release_verdict("PARTIAL")
 
     def test_invalid_release_boolean_and_size_prevent_pass(self):
@@ -224,6 +245,88 @@ class QualityHarnessTests(unittest.TestCase):
         self.release_verdict("PARTIAL")
         self.release = make_release(self.plan, self.review)
         self.release["artifact_bytes"] = True
+        self.release_verdict("PARTIAL")
+
+    def test_numeric_below_threshold_even_labeled_pass_is_fail(self):
+        next(e for e in self.release["evidence"] if e["criterion_id"] == "performance")["observed"] = 29
+        self.release_verdict("FAIL")
+
+    def test_artifact_below_minimum_is_fail(self):
+        self.release["artifact_bytes"] = self.plan["artifact_min_bytes"] - 1
+        self.release_verdict("FAIL")
+
+    def test_stale_evidence_plan_digest_is_partial(self):
+        self.release["evidence"][0]["plan_digest"] = "e" * 64
+        self.release_verdict("PARTIAL")
+
+    def test_stale_failed_plan_digest_is_partial_not_fail(self):
+        self.release["evidence"][0].update(plan_digest="e" * 64, status="FAIL")
+        self.release_verdict("PARTIAL")
+
+    def test_same_execution_distinct_nominal_flows_are_not_independent(self):
+        self.release["flows"][1]["execution_id"] = self.release["flows"][0]["execution_id"]
+        self.release_verdict("PARTIAL")
+
+    def test_prototype_concept_fixture_not_valid_visual_proof(self):
+        self.release["prototype"]["mode"] = "FIXTURE"
+        self.release_verdict("PARTIAL")
+
+    def test_release_review_must_not_reuse_plan_review_ref(self):
+        self.release["release_review"]["ref"] = self.review["ref"]
+        self.release_verdict("PARTIAL")
+
+    def test_release_review_must_pin_final_artifact(self):
+        self.release["release_review"]["artifact_sha256"] = "e" * 64
+        self.release_verdict("PARTIAL")
+
+    def test_stale_plan_review_does_not_hide_exact_real_failure(self):
+        self.review["plan_digest"] = "e" * 64
+        self.release["evidence"][0]["status"] = "FAIL"
+        self.release_verdict("FAIL")
+
+    def test_malformed_sibling_does_not_hide_open_p1(self):
+        self.release["defects"] = [None, {"severity": "P1", "text": "Data loss", "open": True}]
+        self.release_verdict("FAIL")
+
+    def test_malformed_evidence_does_not_hide_known_exact_failure(self):
+        self.release["evidence"].insert(0, None)
+        self.release["evidence"][1]["status"] = "FAIL"
+        self.release_verdict("FAIL")
+
+    def test_producer_can_report_failure_but_cannot_independently_certify_pass(self):
+        self.release["evidence"][0]["observer"] = self.release["producer"]
+        self.release_verdict("PARTIAL")
+        self.release["evidence"][0]["status"] = "FAIL"
+        self.release_verdict("FAIL")
+
+    def test_unsafe_git_or_nonrelative_paths_block_plan(self):
+        for path in (".git/config", "src/../../outside", "/absolute", "C:\\outside"):
+            with self.subTest(path=path):
+                self.plan = make_plan()
+                self.plan["tasks"][0]["paths"] = [path]
+                self.plan_verdict("BLOCKED", make_review(self.plan))
+
+    def test_invalid_assumption_flag_blocks_plan(self):
+        self.plan["assumptions"][0]["blocking"] = 0
+        self.plan_verdict("BLOCKED", make_review(self.plan))
+
+    def test_plan_three_flows_required_even_if_no_critical_change(self):
+        self.plan["minimum_real_flows"] = 3
+        self.review = make_review(self.plan)
+        self.release = make_release(self.plan, self.review)
+        self.release_verdict("PARTIAL")
+        self.release["flows"].append(dict(
+            self.release["flows"][0], run_id="flow-3", execution_id="flow-exec-3",
+            scenario="Recover from interrupted session", ref="flow-proof-3"))
+        self.release_verdict("PASS")
+
+    def test_criteria_may_share_run_and_execution_with_distinct_proofs(self):
+        for field in ("run_id", "execution_id"):
+            self.release["evidence"][1][field] = self.release["evidence"][0][field]
+        self.release_verdict("PASS")
+
+    def test_wrong_proof_kind_is_partial(self):
+        next(e for e in self.release["evidence"] if e["criterion_id"] == "visual")["proof_kind"] = "build_log"
         self.release_verdict("PARTIAL")
 
 
