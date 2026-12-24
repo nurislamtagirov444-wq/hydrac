@@ -11,6 +11,8 @@ from ssfx.relay_vnext.bound_service import BoundFixtureService
 from ssfx.relay_vnext.evidence_registry import EvidenceContext, EvidenceRegistry, EvidenceStatement
 from ssfx.relay_vnext.evidence_resolution import ResolutionLedger, ResolutionError
 from ssfx.relay_vnext.security import Assignment, Grant, HostIdentity
+from ssfx.relay_vnext.intent_registry import IntentRegistry
+from ssfx.relay_vnext.service import FixtureService
 from ssfx.relay_vnext.store import Store
 
 
@@ -253,6 +255,59 @@ class EvidenceResolutionTests(unittest.TestCase):
             self.denied(self.ledger.resolve_in,db,stmt,self.reviewer,
                         observed_revision=rev,decision="accept")
         self.assertEqual(self.audit()["fixture_evidence_resolutions"],[])
+
+
+    def test_markerless_public_fixture_refused_before_resolution_schema_creation(self):
+        # No raw SQL corruption: isolated public harness constructors can
+        # produce service/intent/evidence tables without a bound READY marker.
+        path=self.path.parent/"markerless.sqlite"
+        core=Store(path)
+        FixtureService(path)
+        IntentRegistry(core)
+        EvidenceRegistry(core)
+        def schema_rows():
+            with closing(sqlite3.connect(path)) as db:
+                return db.execute("SELECT name,sql FROM sqlite_master ORDER BY name").fetchall()
+        before=schema_rows()
+        self.assertNotIn("fixture_bound_service_meta",{row[0] for row in before})
+        self.denied(ResolutionLedger,core)
+        self.assertEqual(schema_rows(),before)
+
+    def test_current_marker_required_for_resolution_replay_new_decision_and_proposal(self):
+        first=self.intake("e1","C","b")
+        self.review(first)
+        second=self.intake("e2","E","c")
+        domain=self.domain()
+        audit=self.audit()
+        with self.store._tx(write=False) as db:
+            ddl=db.execute("SELECT sql FROM sqlite_master WHERE "
+                           "name='fixture_bound_service_meta'").fetchone()[0]
+        # Deliberate test-only corruption of bound marker; the rest of the
+        # canonical fixture and historical decision remain untouched.
+        for variant in ("INIT","malformed","missing"):
+            with self.subTest(variant=variant):
+                try:
+                    with self.store._tx() as db:
+                        db.execute("DROP TABLE fixture_bound_service_meta")
+                        if variant=="INIT":
+                            db.execute(ddl)
+                            db.execute("INSERT INTO fixture_bound_service_meta VALUES(1,1,'INIT')")
+                        elif variant=="malformed":
+                            db.execute("CREATE TABLE fixture_bound_service_meta "
+                                       "(singleton INTEGER,version INTEGER,phase TEXT)")
+                            db.execute("INSERT INTO fixture_bound_service_meta VALUES(1,2,'READY')")
+                    self.denied(self.review,first)  # historical replay
+                    self.denied(self.review,second)  # new decision
+                    self.denied(self.ledger.proposal,"t",self.reviewer)
+                    self.assertEqual(self.domain(),domain)
+                    self.assertEqual(self.audit(),audit)
+                finally:
+                    with self.store._tx() as db:
+                        db.execute("DROP TABLE IF EXISTS fixture_bound_service_meta")
+                        db.execute(ddl)
+                        db.execute("INSERT INTO fixture_bound_service_meta VALUES(1,1,'READY')")
+        self.assertEqual(self.domain(),domain)
+        self.assertEqual(self.audit(),audit)
 
 
 if __name__=="__main__":
