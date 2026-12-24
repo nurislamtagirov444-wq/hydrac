@@ -365,6 +365,38 @@ class QualityHarnessTests(unittest.TestCase):
         self.release["evidence"][0]["run_id"] = self.release["flows"][0]["run_id"]
         self.release_verdict("PASS")
 
+    def test_nonvisual_cli_malformed_prototype_is_partial(self):
+        self.plan = make_plan("cli")
+        self.review = make_review(self.plan)
+        self.release = make_release(self.plan, self.review)
+        self.release["prototype"] = {"extra": [0] * 257}
+        self.release_verdict("PARTIAL")
+
+    def test_bound_open_p0_outranks_missing_required_flows(self):
+        self.release["defects"] = [{"severity": "P0", "text": "Startup crash", "open": True}]
+        del self.release["flows"]
+        self.release_verdict("FAIL")
+
+    def test_unbound_malformed_envelope_open_p0_is_partial(self):
+        for field in ("plan_digest", "source_sha", "artifact_sha256", "target"):
+            with self.subTest(field=field):
+                self.release = make_release(self.plan, self.review)
+                self.release["defects"] = [{"severity": "P0", "text": "Unbound report", "open": True}]
+                del self.release["flows"]
+                del self.release[field]
+                self.release_verdict("PARTIAL")
+
+    def test_nonvisual_cli_null_prototype_remains_pass(self):
+        self.plan = make_plan("cli")
+        self.review = make_review(self.plan)
+        self.release = make_release(self.plan, self.review)
+        self.assertIsNone(self.release["prototype"])
+        self.release_verdict("PASS")
+
+    def test_unknown_release_field_without_failure_is_partial(self):
+        self.release["unknown_extra"] = "unexpected"
+        self.release_verdict("PARTIAL")
+
 
 if __name__ == "__main__":
     unittest.main()

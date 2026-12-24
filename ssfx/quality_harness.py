@@ -251,9 +251,14 @@ def _current_proof(record, release, fields, prototype=False):
 def _release(plan, review, release):
     gate = assess_plan(plan, review)
     issues = list(gate["issues"])
-    if not _record(release, _RELEASE):
+    if (type(release) is not dict or len(release) > _MAX_LIST
+            or not all(type(k) is str for k in release)):
         return _result("PARTIAL", issues + ["Invalid release schema"])
     r = release
+    if not _record(r, _RELEASE):
+        # An invalid envelope cannot pass, but exact binding may still establish a failure.
+        issues.append("Invalid release schema")
+        r = {k: release.get(k) for k in _RELEASE.split()}
     failed = []
     # Establish exact current binding separately from review readiness.
     if (not _json_safe(plan) or not _record(plan, _PLAN) or not _text(plan["target"])
@@ -322,6 +327,8 @@ def _release(plan, review, release):
             reserved_refs.add(ref)
             reserved_exec.add(execution)
             proof_times.append(prototype_time)
+    elif proto is not None:
+        issues.append("Nonvisual release prototype must be null")
 
     passed = set()
     proof_refs = set()
