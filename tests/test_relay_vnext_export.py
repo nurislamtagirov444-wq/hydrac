@@ -143,7 +143,7 @@ class RelayFixtureExportTests(unittest.TestCase):
             dest.parent.mkdir(parents=True,exist_ok=True)
             with dest.open("xb") as f:
                 f.write(data)
-        fixture=self.temp/"demo-fixture"
+        fixture=self.temp/"relay-fixture-export-demo"
         result=_launch(extracted,"init",PROFILE,fixture)
         self.assertEqual((result.returncode,result.stdout,result.stderr),(0,b"",b""))
         initial=_fixture_rows(fixture)
