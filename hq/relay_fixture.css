@@ -1,0 +1,30 @@
+:root{color-scheme:light dark;--bg:#111827;--panel:#1f2937;--fg:#f9fafb;--muted:#cbd5e1;--line:#64748b;--warn:#fde68a;--focus:#93c5fd;font-family:system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);line-height:1.55}
+main{width:min(100%,72rem);margin:auto;padding:clamp(.75rem,3vw,2rem)}
+h1,h2,h3,p{overflow-wrap:anywhere}
+h1{font-size:clamp(1.6rem,5vw,2.4rem);line-height:1.2}
+h2{font-size:1.35rem}
+.eyebrow,footer,#relay-source{color:var(--muted)}
+.notice{padding:1rem;border:1px solid var(--warn);border-radius:.7rem;color:var(--warn)}
+section{margin-block:1.5rem}
+#relay-summary,.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.75rem}
+.metric,.card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:.7rem;padding:1rem}
+.metric strong{display:block;font-size:1.7rem}
+.card h3{margin:0 0 .4rem}
+.card dl{margin:.7rem 0 0}
+.card dt{color:var(--muted);font-size:.9rem}
+.card dd{margin:0 0 .55rem;overflow-wrap:anywhere}
+.badge{display:inline-block;border:1px solid var(--line);border-radius:.5rem;padding:.2rem .55rem;font-weight:600}
+.badge.UNKNOWN,.badge.CONFLICT{color:var(--warn);border-color:var(--warn)}
+.filters{display:flex;flex-wrap:wrap;gap:1rem;align-items:end}
+.filters label{display:flex;flex-direction:column;gap:.3rem;min-width:0}
+.filters .check{flex-direction:row;align-items:center;min-height:44px}
+select{max-width:100%;min-height:44px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:.4rem;padding:.5rem;font:inherit}
+input[type=checkbox]{width:1.3rem;height:1.3rem;accent-color:var(--focus)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.skip{position:absolute;left:.75rem;top:.75rem;transform:translateY(-200%);color:var(--fg);background:var(--panel);padding:.5rem}
+.skip:focus{transform:none}
+#relay-error{color:var(--warn)}
+footer{border-top:1px solid var(--line);padding-top:1rem}
+@media(max-width:360px){.filters{flex-direction:column;align-items:stretch}}
