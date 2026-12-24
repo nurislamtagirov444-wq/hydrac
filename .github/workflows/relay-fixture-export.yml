@@ -1,0 +1,90 @@
+name: Relay portable fixture export
+
+on:
+  push:
+    branches:
+      - ss/relay10-d2-portable-export
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-fixture-export-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  export:
+    if: github.repository == 'nurislamtagirov444-wq/hydrac' && github.ref == 'refs/heads/ss/relay10-d2-portable-export'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      inner-sha256: ${{ steps.build.outputs.sha256 }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build twice, verify, and exercise exported package
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/relay_fixture_export.py export --source-root "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/relay-export/relay-fixture.zip"
+          python3 -B tools/relay_fixture_export.py export --source-root "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/relay-export-repeat/relay-fixture.zip"
+          cmp "$RUNNER_TEMP/relay-export/relay-fixture.zip" "$RUNNER_TEMP/relay-export-repeat/relay-fixture.zip"
+          cmp "$RUNNER_TEMP/relay-export/MANIFEST.json" "$RUNNER_TEMP/relay-export-repeat/MANIFEST.json"
+          cmp "$RUNNER_TEMP/relay-export/SHA256SUMS" "$RUNNER_TEMP/relay-export-repeat/SHA256SUMS"
+          python3 -B tools/relay_fixture_export.py verify --archive "$RUNNER_TEMP/relay-export/relay-fixture.zip"
+          RELAY_EXPORT_ARTIFACT="$RUNNER_TEMP/relay-export/relay-fixture.zip" python3 -B -m unittest discover -s tests -p test_relay_vnext_export.py -v
+          (cd "$RUNNER_TEMP/relay-export" && sha256sum --check SHA256SUMS)
+          sha="$(sha256sum "$RUNNER_TEMP/relay-export/relay-fixture.zip" | cut -d ' ' -f1)"
+          printf 'sha256=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+          printf 'RELAY_FIXTURE_INNER_SHA256=%s\n' "$sha"
+          cat "$RUNNER_TEMP/relay-export/MANIFEST.json"
+      - name: Upload only package and receipts
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: relay-readonly-fixture-source
+          path: |
+            ${{ runner.temp }}/relay-export/relay-fixture.zip
+            ${{ runner.temp }}/relay-export/MANIFEST.json
+            ${{ runner.temp }}/relay-export/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  readback:
+    if: github.repository == 'nurislamtagirov444-wq/hydrac' && github.ref == 'refs/heads/ss/relay10-d2-portable-export'
+    needs: export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Download exact same-run artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: relay-readonly-fixture-source
+          path: ${{ runner.temp }}/relay-readback
+      - name: Independent readback and extracted fixture smoke
+        shell: bash
+        env:
+          EXPECTED_INNER_SHA256: ${{ needs.export.outputs.inner-sha256 }}
+          ARTIFACT_ID: ${{ needs.export.outputs.artifact-id }}
+          OUTER_ARTIFACT_DIGEST: ${{ needs.export.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/relay-readback"
+          [[ "$(find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)" == "$(printf '%s\n' MANIFEST.json SHA256SUMS relay-fixture.zip)" ]]
+          sha256sum --check SHA256SUMS
+          sha="$(sha256sum relay-fixture.zip | cut -d ' ' -f1)"
+          [[ "$sha" == "$EXPECTED_INNER_SHA256" ]]
+          cd "$GITHUB_WORKSPACE"
+          python3 -B tools/relay_fixture_export.py verify --archive "$RUNNER_TEMP/relay-readback/relay-fixture.zip"
+          RELAY_EXPORT_ARTIFACT="$RUNNER_TEMP/relay-readback/relay-fixture.zip" python3 -B -m unittest discover -s tests -p test_relay_vnext_export.py -v
+          printf 'RELAY_FIXTURE_READBACK inner=%s artifact_id=%s outer_digest=%s\n' "$sha" "$ARTIFACT_ID" "$OUTER_ARTIFACT_DIGEST"
