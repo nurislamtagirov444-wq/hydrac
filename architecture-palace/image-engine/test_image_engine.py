@@ -2,6 +2,7 @@
 import base64
 import os
 import sqlite3
+from contextlib import closing
 import struct
 import tempfile
 import threading
@@ -246,7 +247,7 @@ class GateTests(unittest.TestCase):
         self.epoch += 86400
         self.assertEqual(self.request(3,5).status, "UNKNOWN_HOLD")
         self.assertEqual(len(self.calls),1)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT state FROM attempts").fetchall(), [("UNKNOWN",)])
 
     def test_malformed_provider_response_stays_unknown(self):
@@ -303,7 +304,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(len(self.calls),1)
 
     def test_wrong_schema_fails_closed(self):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA user_version=2")
         self.assertEqual(self.request().status, "LEDGER_REJECTED")
         self.assertEqual(self.calls, [])
@@ -311,7 +312,7 @@ class GateTests(unittest.TestCase):
     def test_no_prompt_or_image_storage(self):
         secret_fixture = "fixture words not retained as plaintext"
         self.request(prompt=secret_fixture)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             rows = db.execute("SELECT * FROM attempts").fetchall()
         self.assertNotIn(secret_fixture, repr(rows))
         self.assertNotIn(jpeg(), self.path.read_bytes())
@@ -319,13 +320,13 @@ class GateTests(unittest.TestCase):
     def test_final_receipt_failure_is_not_replayed(self):
         def broken_receipt(m,b):
             self.calls.append((m,b))
-            with sqlite3.connect(self.path) as db:
+            with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute("PRAGMA user_version=2")
             return response(jpeg())
         self.gate = e.ImageGate(self.path, broken_receipt, lambda: self.epoch)
         out = self.request()
         self.assertEqual((out.status,out.image), ("UNKNOWN_HOLD",None))
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA user_version=1")
         self.gate = e.ImageGate(self.path, self.fake, lambda: self.epoch)
         self.assertEqual(self.request(2,5).status, "UNKNOWN_HOLD")
