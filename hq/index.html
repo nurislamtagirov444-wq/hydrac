@@ -37,10 +37,18 @@
       <a id="owner-completed" class="owner-action" href="#tasks"><span class="owner-icon" aria-hidden="true">✓</span><span><strong>Готовые работы</strong><small>Результаты и статус приёмки</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
       <a id="owner-problems" class="owner-action" href="#health"><span class="owner-icon" aria-hidden="true">!</span><span><strong>Проблемы</strong><small>Что ещё не подтверждено</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
       <a id="owner-reports" class="owner-action" href="#tasks"><span class="owner-icon" aria-hidden="true">▤</span><span><strong>Отчёты</strong><small>Итоги с доказательствами</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
+      <button id="owner-workers" type="button" class="owner-action" aria-label="Команда" aria-controls="worker-status-panel" aria-expanded="false"><span class="owner-icon" aria-hidden="true">◉</span><span><strong>Команда</strong><small>Последняя работа и статус по записям GitHub</small></span><span class="owner-arrow" aria-hidden="true">›</span></button>
       <a id="owner-technical" class="owner-action" href="#overview"><span class="owner-icon" aria-hidden="true">⚙</span><span><strong>Техническая панель</strong><small>Полный журнал, команда и системы</small></span><span class="owner-arrow" aria-hidden="true">›</span></a>
     </nav>
     <div id="owner-notification" class="notice" role="status" aria-live="polite"></div>
     <section id="owner-content" class="owner-content" aria-label="Выбранное действие"></section>
+    <section id="worker-status-panel" class="owner-content" aria-labelledby="worker-status-title" hidden>
+      <div class="worker-heading"><div><p class="eyebrow">По записям GitHub</p><h2 id="worker-status-title" tabindex="-1">Команда</h2></div><button id="worker-status-refresh" type="button" class="button secondary">Обновить сведения</button></div>
+      <p>Последняя работа и последнее подтверждение статуса показаны отдельно. Это не сведения о том, кто работает сейчас.</p>
+      <p id="worker-status-note" role="status" aria-live="polite" aria-atomic="true">Сведения ещё не загружены.</p>
+      <div id="worker-status-list" class="worker-list"></div>
+      <p class="muted">G1 исключён из роли контролёра. G2–G5 недоступны; их статус не запрашивается.</p>
+    </section>
     <p class="owner-note">Данные из сохранённого журнала, не прямое наблюдение. Задания отправляются вами через чат.</p>
     <noscript><p class="notice">Для кнопок и загрузки журнала включите JavaScript.</p></noscript>
   </main>

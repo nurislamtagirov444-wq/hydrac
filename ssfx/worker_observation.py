@@ -119,6 +119,7 @@ def validate_observation(obj):
               and row["inbox_pr"]==pr,"wrong_row_identity_or_order")
         mode=row["controller"]
         _need(type(mode) is str and mode in _CONTROLLERS,"invalid_controller_mode")
+        _need(role=="D1" or mode!="local_return_verified","remote_controller_not_local")
         work=_record(row["last_work"],"ci_run" if role=="D1" else "work_result",
                      generated,seen,comments)
         if role=="D1":

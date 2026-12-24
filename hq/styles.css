@@ -209,3 +209,14 @@ footer { margin-top: 38px; padding: 18px 0 0; border-top: 1px solid var(--line);
   .owner-actions .owner-icon { flex-basis: 38px; width: 38px; height: 38px; font-size: 1.25rem; }
   .owner-content { padding: 14px; }
 }
+
+/* Read-only receipt view; full revisions and times wrap at phone widths. */
+#owner-workers { font-family: inherit; cursor: pointer; width: 100%; }
+#owner-workers[aria-expanded="true"] { background: #173a38; border-color: var(--accent); }
+.worker-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
+.worker-heading .eyebrow { margin: 0 0 .35rem; }
+.worker-heading h2, .worker-heading button { margin: 0; }
+.worker-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: .75rem; }
+.worker-list > * { min-width: 0; overflow-wrap: anywhere; }
+#worker-status-panel :is(code,time,a), #worker-status-note { white-space: normal; overflow-wrap: anywhere; }
+#owner-workers:focus-visible, #worker-status-panel :is(a,button,h2):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }

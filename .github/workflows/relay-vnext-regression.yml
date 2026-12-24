@@ -47,6 +47,37 @@ jobs:
           PY
           "$RUNNER_TEMP/live01env/bin/python" -m pip --isolated --disable-pip-version-check install --only-binary=:all: --no-deps -r "$RUNNER_TEMP/live01-lock.txt"
           "$RUNNER_TEMP/live01env/bin/python" -m pip check
+      - name: Read and verify exact published public observation
+        run: |
+          set -euo pipefail
+          private=$(mktemp -d "$RUNNER_TEMP/relay11-observation.XXXXXX")
+          mkdir -m 700 "$private/home"
+          curl --fail --silent --show-error --proto '=https' --max-time 15 --max-filesize 16384 'https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/de56bba9ea20e604513a29f2b2a28d818ac3091b/coordination/worker-observation.json' -o "$private/observation.json"
+          test "$(git hash-object "$private/observation.json")" = aff97792d5cd157cc8787411288ee0b4a0fdf7e3
+          cat >"$private/check.sh" <<'SH'
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(ip -o link show | wc -l)" = 1
+          python="$1"; node="$2"; private="$3"
+          "$python" - "$private/observation.json" <<'PY'
+          import json,sys
+          from pathlib import Path
+          from ssfx.worker_observation import decode_observation,encode_observation
+          obj=decode_observation(Path(sys.argv[1]).read_bytes())
+          assert [r["id"] for r in obj["rows"]]==["D1","D2","D3","D4"]
+          assert obj["identity_verified"] is False and obj["live_telemetry"] is False and obj["active_workers"] is None
+          Path(sys.argv[1]+".canonical").write_bytes(encode_observation(obj))
+          print("RELAY11_REAL_OBSERVATION "+json.dumps(dict(rows=4,fixture=False,source_blob="aff97792d5cd157cc8787411288ee0b4a0fdf7e3",identity_verified=False,live_telemetry=False,active_workers=None),sort_keys=True))
+          PY
+          "$node" - "$private/observation.json" <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const hq=require(process.cwd()+'/hq/app.js');
+          const p=process.argv[2];const actual=hq.workerObservation(fs.readFileSync(p,'utf8'));
+          assert.deepEqual(actual,JSON.parse(fs.readFileSync(p+'.canonical','utf8')));
+          console.log('RELAY11_REAL_OBSERVATION_JS parity=true');
+          JS
+          SH
+          sudo unshare --net -- /bin/bash -ceu 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i HOME="$3/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 /bin/bash "$3/check.sh" "$4" "$5" "$3"' -- "$(id -u)" "$(id -g)" "$private" "$RUNNER_TEMP/live01env/bin/python" "$(command -v node)"
       - name: Run strict journal CLI and all prior suites on loopback only
         run: |
           set -euo pipefail
@@ -318,6 +349,7 @@ jobs:
           node="$1"; private="$2"
           "$node" --test integrations/aninexus/google-stage.test.cjs | tee "$private/staging.log"
           "$node" --test tests/test_hq_app.test.cjs | tee "$private/hq.log"
+          "$node" --test tests/test_hq_worker_status.test.cjs | tee "$private/workers.log"
           python3.12 - "$private/staging.log" "$private/hq.log" <<'PY'
           import json,re,sys
           from pathlib import Path
@@ -333,6 +365,16 @@ jobs:
                   raise SystemExit("Node regression coverage or result mismatch: "+key)
               counts[key]=tests
           print("LIVE01_NODE "+json.dumps(dict(prior_named=counts,total_named=sum(counts.values()),live_claims=False),sort_keys=True))
+          PY
+          python3.12 - "$private/workers.log" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          text=Path(sys.argv[1]).read_text(encoding="utf-8")
+          expected={"tests":11,"pass":11,"fail":0,"skipped":0,"cancelled":0,"todo":0}
+          for field,value in expected.items():
+              rows=re.findall(r"^# "+field+r" (\d+)\s*$",text,re.MULTILINE)
+              if len(rows)!=1 or int(rows[0])!=value: raise SystemExit("Worker Node count/result mismatch "+field)
+          print("RELAY11_WORKER_NODE "+json.dumps(expected,sort_keys=True))
           PY
           SH
           # Each suite runs without inherited credentials, extra groups, or external network interfaces.
@@ -368,6 +410,21 @@ jobs:
           print("PASS: LIVE-01 HQ local CLI status, no live claims")
           PY
           "$python" tests/hq_smoke.py hq "$private/snapshot.json" dist/hq-live-01 "$browser" "$driver" | tee "$private/hq-browser.log"
+          "$python" tests/hq_worker_status_smoke.py hq "$private/snapshot.json" dist/hq-worker-observation "$browser" "$driver" | tee "$private/worker-browser.log"
+          "$python" - "$private/worker-browser.log" <<'PY'
+          import json,struct,sys
+          from pathlib import Path
+          prefix="RELAY11_HQ_WORKER_SMOKE "
+          rows=[json.loads(line[len(prefix):]) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.startswith(prefix)]
+          expected={"synthetic":True,"viewport_widths":[1440,390,320],"flows_per_width":2,"live_telemetry":False,"identity_verified":False,"dispatch":False}
+          if rows!=[expected]: raise SystemExit("Worker browser gate mismatch")
+          directory=Path("dist/hq-worker-observation")
+          for width,height in ((1440,900),(390,844),(320,740)):
+              data=(directory/f"worker-status-{width}.png").read_bytes()
+              if len(data)<=1024 or data[:8]!=b"\x89PNG\r\n\x1a\n" or data[12:16]!=b"IHDR" or struct.unpack(">II",data[16:24])!=(width,height):
+                  raise SystemExit("Invalid worker screenshot")
+          print("RELAY11_WORKER_BROWSER_GATE "+json.dumps(dict(screenshots=3,flows=6,loopback_only=True,live_telemetry=False),sort_keys=True))
+          PY
           "$python" - "$private/hq-browser.log" <<'PY'
           import json,struct,sys
           from pathlib import Path
@@ -426,6 +483,16 @@ jobs:
             dist/hq-live-01/hq-live-technical.png
             dist/hq-live-01/hq-live-mobile.png
             dist/hq-live-01/hq-pwa-source.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload worker observation screenshots separately
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: relay11-worker-observation-browser
+          path: |
+            dist/hq-worker-observation/worker-status-1440.png
+            dist/hq-worker-observation/worker-status-390.png
+            dist/hq-worker-observation/worker-status-320.png
           if-no-files-found: error
           retention-days: 7
       - name: Run separate synthetic Relay preview Node and browser gates
