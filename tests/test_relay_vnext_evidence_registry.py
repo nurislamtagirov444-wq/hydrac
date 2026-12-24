@@ -239,6 +239,15 @@ class EvidenceRegistryTests(unittest.TestCase):
         self.registry.seed_fixture(evidence)
         self.assertEqual(self.registry.intake(evidence, self.observer)["state"], "PENDING")
 
+    def test_internal_helper_rejects_another_fixture_database(self):
+        other = FixtureService(self.path.parent / "other.sqlite")
+        EvidenceRegistry(other._store)
+        before = self.evidence()
+        with other._store._tx() as db:
+            with self.assertRaisesRegex(EvidenceError, "wrong_store"):
+                self.registry._bind_in(db, self.context)
+        self.assertEqual(self.evidence(), before)
+
     def test_concurrent_exact_intake_one_row(self):
         self.arm()
         evidence = self.statement()
