@@ -43,7 +43,7 @@ def make_plan(kind="game"):
 
 def make_review(plan):
     return {"plan_digest": plan_digest(plan), "reviewer": "QA1", "result": "PASS",
-            "ref": "review-001", "findings": []}
+            "ref": "review-001", "findings": [], "at_utc": "2026-12-24T10:00:00Z"}
 
 
 PROOF_KIND = {
@@ -63,10 +63,10 @@ def make_release(plan, review):
         "release_review": {
             "plan_digest": plan_digest(plan), "source_sha": SOURCE, "artifact_sha256": ARTIFACT,
             "verifier": "QA2", "status": "PASS", "ref": "release-review-1",
-            "at_utc": "2026-12-24T11:10:00Z",
+            "at_utc": "2026-12-24T11:10:00Z", "execution_id": "release-review-exec-1",
         },
         "critical_change": False,
-        "prototype": (dict(common, proof_kind="render", ref="prototype-1", execution_id="proto-exec-1")
+        "prototype": (dict(common, proof_kind="render", ref="prototype-1", execution_id="proto-exec-1", at_utc="2026-12-24T10:30:00Z")
                       if any(c["kind"] == "visual" for c in plan["criteria"]) else None),
         "defects": [],
         "evidence": [
@@ -328,6 +328,42 @@ class QualityHarnessTests(unittest.TestCase):
     def test_wrong_proof_kind_is_partial(self):
         next(e for e in self.release["evidence"] if e["criterion_id"] == "visual")["proof_kind"] = "build_log"
         self.release_verdict("PARTIAL")
+
+    def test_final_release_review_earlier_than_evidence_is_partial(self):
+        self.release["release_review"]["at_utc"] = "2026-12-24T10:45:00Z"
+        self.release_verdict("PARTIAL")
+
+    def test_release_review_ref_cannot_reuse_flow_ref(self):
+        self.release["release_review"]["ref"] = self.release["flows"][0]["ref"]
+        self.release_verdict("PARTIAL")
+
+    def test_release_review_execution_cannot_reuse_flow_or_prototype_execution(self):
+        for other in (self.release["flows"][0], self.release["prototype"]):
+            with self.subTest(other=other["execution_id"]):
+                self.release["release_review"]["execution_id"] = other["execution_id"]
+                self.release_verdict("PARTIAL")
+
+    def test_prototype_artifact_ref_cannot_reuse_flow_ref(self):
+        self.release["prototype"]["ref"] = self.release["flows"][0]["ref"]
+        self.release_verdict("PARTIAL")
+
+    def test_prototype_execution_cannot_reuse_flow_execution(self):
+        self.release["prototype"]["execution_id"] = self.release["flows"][0]["execution_id"]
+        self.release_verdict("PARTIAL")
+
+    def test_evidence_before_plan_review_is_partial(self):
+        self.release["evidence"][0]["at_utc"] = "2026-12-24T09:59:59Z"
+        self.release_verdict("PARTIAL")
+
+    def test_prototype_earlier_own_artifact_and_source_with_current_plan_target_is_valid(self):
+        self.release["prototype"]["source_sha"] = "f" * 40
+        self.release["prototype"]["artifact_sha256"] = "f" * 64
+        self.release_verdict("PASS")
+
+    def test_actual_criterion_proof_may_share_flow_execution_with_distinct_ref(self):
+        self.release["evidence"][0]["execution_id"] = self.release["flows"][0]["execution_id"]
+        self.release["evidence"][0]["run_id"] = self.release["flows"][0]["run_id"]
+        self.release_verdict("PASS")
 
 
 if __name__ == "__main__":
