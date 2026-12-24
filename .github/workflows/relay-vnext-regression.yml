@@ -1,12 +1,14 @@
 name: Relay vNext historical regression
 on:
   push:
-    branches: [relay-vnext-fixtures]
+    branches: [relay-vnext-fixtures, ss/quality-harness-v1]
     paths:
       - .github/workflows/relay-vnext-regression.yml
       - ssfx/github_receipt_chain.py
       - tests/test_ssfx_github_receipt_chain.py
       - tests/test_ssfx_github_receipt_chain_kr.py
+      - ssfx/quality_harness.py
+      - tests/test_quality_harness.py
 permissions:
   contents: read
 concurrency:
@@ -14,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.ref == 'refs/heads/relay-vnext-fixtures'
+    if: github.ref == 'refs/heads/relay-vnext-fixtures' || github.ref == 'refs/heads/ss/quality-harness-v1'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -115,8 +117,8 @@ jobs:
           if result.get("next_unreported")!=expected or result.get("launches_agents") is not False:
               raise SystemExit("journal CLI contract changed")
           files=sorted(Path("tests").glob("test_*.py"))
-          new_required={"test_ssfx_coordination_round","test_ssfx_coordination_view","test_ssfx_coordination_actual","test_ssfx_live_project_isolation","test_ssfx_live_decode_boundaries","test_ssfx_live_process_recovery","test_ssfx_worker_observation","test_ssfx_dot_onboarding","test_ssfx_dot_onboarding_kr","test_ssfx_cloud_task_profile","test_ssfx_cloud_task_profile_kr","test_ssfx_github_receipt_chain","test_ssfx_github_receipt_chain_kr"}
-          coordination_minimum={"test_ssfx_coordination_round":16,"test_ssfx_coordination_view":12,"test_ssfx_coordination_actual":6,"test_ssfx_live_project_isolation":3,"test_ssfx_live_decode_boundaries":2,"test_ssfx_live_process_recovery":3,"test_ssfx_worker_observation":13,"test_ssfx_dot_onboarding":12,"test_ssfx_dot_onboarding_kr":10,"test_ssfx_cloud_task_profile":26,"test_ssfx_cloud_task_profile_kr":19,"test_ssfx_github_receipt_chain":38,"test_ssfx_github_receipt_chain_kr":15}
+          new_required={"test_ssfx_coordination_round","test_ssfx_coordination_view","test_ssfx_coordination_actual","test_ssfx_live_project_isolation","test_ssfx_live_decode_boundaries","test_ssfx_live_process_recovery","test_ssfx_worker_observation","test_ssfx_dot_onboarding","test_ssfx_dot_onboarding_kr","test_ssfx_cloud_task_profile","test_ssfx_cloud_task_profile_kr","test_ssfx_github_receipt_chain","test_ssfx_github_receipt_chain_kr","test_quality_harness"}
+          coordination_minimum={"test_ssfx_coordination_round":16,"test_ssfx_coordination_view":12,"test_ssfx_coordination_actual":6,"test_ssfx_live_project_isolation":3,"test_ssfx_live_decode_boundaries":2,"test_ssfx_live_process_recovery":3,"test_ssfx_worker_observation":13,"test_ssfx_dot_onboarding":12,"test_ssfx_dot_onboarding_kr":10,"test_ssfx_cloud_task_profile":26,"test_ssfx_cloud_task_profile_kr":19,"test_ssfx_github_receipt_chain":38,"test_ssfx_github_receipt_chain_kr":15,"test_quality_harness":52}
           for module in ("ssfx/task_journal.py","ssfx/coordination_round.py","ssfx/coordination_view.py"):
               p=Path(module)
               if not p.is_file() or p.is_symlink(): raise SystemExit("Required module missing or unsafe: "+module)
