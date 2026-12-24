@@ -1,7 +1,7 @@
 {
   "schema": "ssfx.worker_observation.v1",
   "project": "nurislamtagirov444-wq/hydrac",
-  "generated_at": "2026-12-24T08:21:00Z",
+  "generated_at": "2026-12-24T08:39:04Z",
   "identity_verified": false,
   "live_telemetry": false,
   "active_workers": null,
@@ -11,9 +11,9 @@
       "inbox_pr": 4,
       "last_work": {
         "kind": "ci_run",
-        "id": "51544014054",
-        "at": "2026-12-24T08:19:36Z",
-        "source": "10a33fc8eeaf5c2f291bbceffb2cde88d89c8127"
+        "id": "51546447036",
+        "at": "2026-12-24T08:34:23Z",
+        "source": "3b26935fe5c460738616219a6889802c5c38c5f0"
       },
       "last_status": null,
       "controller": "local_return_verified"
@@ -23,9 +23,9 @@
       "inbox_pr": 3,
       "last_work": {
         "kind": "work_result",
-        "id": "8025996654",
-        "at": "2026-12-24T08:06:42Z",
-        "source": "10df5267ef18c8e4feddfad875b517650b048222"
+        "id": "8026595195",
+        "at": "2026-12-24T08:29:20Z",
+        "source": "c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908"
       },
       "last_status": {
         "kind": "status_receipt",
@@ -40,9 +40,9 @@
       "inbox_pr": 2,
       "last_work": {
         "kind": "work_result",
-        "id": "8026085053",
-        "at": "2026-12-24T08:10:04Z",
-        "source": "10df5267ef18c8e4feddfad875b517650b048222"
+        "id": "8026568376",
+        "at": "2026-12-24T08:28:18Z",
+        "source": "c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908"
       },
       "last_status": {
         "kind": "status_receipt",
@@ -57,9 +57,9 @@
       "inbox_pr": 9,
       "last_work": {
         "kind": "work_result",
-        "id": "8026041553",
-        "at": "2026-12-24T08:08:24Z",
-        "source": "10df5267ef18c8e4feddfad875b517650b048222"
+        "id": "8026607208",
+        "at": "2026-12-24T08:29:47Z",
+        "source": "c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908"
       },
       "last_status": {
         "kind": "status_receipt",
