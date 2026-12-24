@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "scope": "static source discovery only",
+  "installed": 0,
+  "sources": [
+    {
+      "repo": "anomalyco/opencode",
+      "commit": "1df3dca34ca83a4894fb6c1bf90c84ebbb2cf3ac",
+      "license": "MIT",
+      "purpose": "OpenCode runtime and permissions",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/anomalyco/opencode/commit/1df3dca34ca83a4894fb6c1bf90c84ebbb2cf3ac"
+    },
+    {
+      "repo": "agentskills/agentskills",
+      "commit": "83021e2be457a9b6679148719c1f6074f0ad975e",
+      "license": "Apache-2.0",
+      "purpose": "Agent Skills specification",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/agentskills/agentskills/commit/83021e2be457a9b6679148719c1f6074f0ad975e"
+    },
+    {
+      "repo": "github/awesome-copilot",
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "license": "MIT (repository)",
+      "purpose": "Documentation skills",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/github/awesome-copilot/commit/72b50b3a8e3730d0d4f715cb8202740894414f74"
+    },
+    {
+      "repo": "modelcontextprotocol/typescript-sdk",
+      "commit": "09a097deb995baa66467bf044d21b62c1f9a0eef",
+      "license": "mixed; exact file license required",
+      "purpose": "MCP TypeScript SDK v2",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/09a097deb995baa66467bf044d21b62c1f9a0eef"
+    },
+    {
+      "repo": "anthropics/skills",
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "license": "Apache-2.0 for mcp-builder folder only",
+      "purpose": "MCP builder",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/anthropics/skills/commit/719bc4d770751e89b8937629f83a2f87bcdef070"
+    },
+    {
+      "repo": "addyosmani/agent-skills",
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "license": "MIT",
+      "purpose": "Testing and code review",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/addyosmani/agent-skills/commit/702dac3bb2282d8c88c003acb15070e21331cd08"
+    },
+    {
+      "repo": "cli/cli",
+      "commit": "0c8853fe5d5b5ec65e967daaf026b1f8ea130771",
+      "license": "MIT",
+      "purpose": "GitHub CLI reference",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/cli/cli/commit/0c8853fe5d5b5ec65e967daaf026b1f8ea130771"
+    },
+    {
+      "repo": "github/github-mcp-server",
+      "commit": "abadc771cdadacb4de16dc59dd8faf748ee82ab6",
+      "license": "MIT",
+      "purpose": "GitHub MCP toolsets",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/github/github-mcp-server/commit/abadc771cdadacb4de16dc59dd8faf748ee82ab6"
+    },
+    {
+      "repo": "Kitware/CMake",
+      "commit": "facebfb335a1cc0604c1c4b5b61621fdd99844ae",
+      "license": "BSD-3-Clause",
+      "purpose": "CMake and CTest",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/Kitware/CMake/commit/facebfb335a1cc0604c1c4b5b61621fdd99844ae"
+    },
+    {
+      "repo": "google/googletest",
+      "commit": "784e0bed096412f1ce2e623283478ad0019411a8",
+      "license": "BSD-3-Clause",
+      "purpose": "C++ testing",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/google/googletest/commit/784e0bed096412f1ce2e623283478ad0019411a8"
+    },
+    {
+      "repo": "isocpp/CppCoreGuidelines",
+      "commit": "5baf9fe252d034e8363217efc6e12c2215f2a442",
+      "license": "restricted public redistribution; reference only",
+      "purpose": "C++ guidance, do not copy",
+      "disposition": "REFERENCE_ONLY_REJECT_COPY",
+      "url": "https://github.com/isocpp/CppCoreGuidelines/commit/5baf9fe252d034e8363217efc6e12c2215f2a442"
+    },
+    {
+      "repo": "ossf/scorecard",
+      "commit": "c138c5e688a98b67da39a3bbd54c3289513d4f95",
+      "license": "Apache-2.0",
+      "purpose": "Supply-chain review",
+      "disposition": "REFERENCE",
+      "url": "https://github.com/ossf/scorecard/commit/c138c5e688a98b67da39a3bbd54c3289513d4f95"
+    }
+  ],
+  "candidates": [
+    {
+      "repo": "github/awesome-copilot",
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "path": "skills/documentation-writer/SKILL.md",
+      "sha": "93e3fbf57fe64179570de382347db8258c661b56",
+      "expected": "93e3fbf57fe64179570de382347db8258c661b56",
+      "matched": true,
+      "name": "documentation-writer",
+      "hasDescription": true,
+      "lines": 46,
+      "scriptReferences": 0,
+      "verified": "static metadata only; not installed or executed",
+      "disposition": "QUARANTINE_REVIEW",
+      "url": "https://github.com/github/awesome-copilot/blob/72b50b3a8e3730d0d4f715cb8202740894414f74/skills/documentation-writer/SKILL.md"
+    },
+    {
+      "repo": "github/awesome-copilot",
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "path": "skills/doc-and-modernize/SKILL.md",
+      "sha": "16ba76286989d1a6c288b8f8b24d6d75f5e88b38",
+      "expected": "16ba76286989d1a6c288b8f8b24d6d75f5e88b38",
+      "matched": true,
+      "name": "doc-and-modernize",
+      "hasDescription": true,
+      "lines": 851,
+      "scriptReferences": 1,
+      "verified": "static metadata only; not installed or executed",
+      "disposition": "QUARANTINE_REVIEW",
+      "url": "https://github.com/github/awesome-copilot/blob/72b50b3a8e3730d0d4f715cb8202740894414f74/skills/doc-and-modernize/SKILL.md"
+    },
+    {
+      "repo": "modelcontextprotocol/typescript-sdk",
+      "commit": "09a097deb995baa66467bf044d21b62c1f9a0eef",
+      "path": "skills/mcp-typescript-sdk-skills/SKILL.md",
+      "sha": "486dfefe85e1b9668271a19a5a2195d72163f0be",
+      "expected": "486dfefe85e1b9668271a19a5a2195d72163f0be",
+      "matched": true,
+      "name": "mcp-typescript-sdk-skills",
+      "hasDescription": true,
+      "lines": 172,
+      "scriptReferences": 3,
+      "verified": "static metadata only; not installed or executed",
+      "disposition": "QUARANTINE_REVIEW",
+      "url": "https://github.com/modelcontextprotocol/typescript-sdk/blob/09a097deb995baa66467bf044d21b62c1f9a0eef/skills/mcp-typescript-sdk-skills/SKILL.md"
+    },
+    {
+      "repo": "anthropics/skills",
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "path": "skills/mcp-builder/SKILL.md",
+      "sha": "d61a9056202a0f8b2d064c896e62f415c45b1bf1",
+      "expected": "d61a9056202a0f8b2d064c896e62f415c45b1bf1",
+      "matched": true,
+      "name": "mcp-builder",
+      "hasDescription": true,
+      "lines": 253,
+      "scriptReferences": 9,
+      "verified": "static metadata only; not installed or executed",
+      "disposition": "QUARANTINE_REVIEW",
+      "url": "https://github.com/anthropics/skills/blob/719bc4d770751e89b8937629f83a2f87bcdef070/skills/mcp-builder/SKILL.md"
+    },
+    {
+      "repo": "addyosmani/agent-skills",
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "path": "skills/test-driven-development/SKILL.md",
+      "sha": "1c0ff2efc21f4a9bd91c17ae45ee669787235826",
+      "expected": "1c0ff2efc21f4a9bd91c17ae45ee669787235826",
+      "matched": true,
+      "name": "test-driven-development",
+      "hasDescription": true,
+      "lines": 401,
+      "scriptReferences": 0,
+      "verified": "static metadata only; not installed or executed",
+      "disposition": "QUARANTINE_REVIEW",
+      "url": "https://github.com/addyosmani/agent-skills/blob/702dac3bb2282d8c88c003acb15070e21331cd08/skills/test-driven-development/SKILL.md"
+    },
+    {
+      "repo": "addyosmani/agent-skills",
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "path": "skills/code-review-and-quality/SKILL.md",
+      "sha": "24607e441094e345150cdf714bc86c11f928d987",
+      "expected": "24607e441094e345150cdf714bc86c11f928d987",
+      "matched": true,
+      "name": "code-review-and-quality",
+      "hasDescription": true,
+      "lines": 404,
+      "scriptReferences": 0,
+      "verified": "static metadata only; not installed or executed",
+      "disposition": "QUARANTINE_REVIEW",
+      "url": "https://github.com/addyosmani/agent-skills/blob/702dac3bb2282d8c88c003acb15070e21331cd08/skills/code-review-and-quality/SKILL.md"
+    }
+  ],
+  "excluded": [
+    {
+      "id": "gh-cli",
+      "repo": "github/awesome-copilot",
+      "reason": "not present at inspected revision"
+    }
+  ],
+  "gates": [
+    "complete folder inventory and per-file SHA256",
+    "file-specific license and dependency review",
+    "no auto-install or execution",
+    "isolated profile fixture testing and permission boundary review",
+    "explicit approval before activation"
+  ]
+}
