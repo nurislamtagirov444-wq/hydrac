@@ -1,0 +1,83 @@
+name: Relay vNext 10000-task load fixture
+on:
+  push:
+    branches: [relay-vnext-fixtures]
+    paths:
+      - tests/relay_vnext_load.py
+      - .github/workflows/relay-vnext-load.yml
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    name: 10000 synthetic tasks, 100 lanes, 8 threads
+    if: github.ref == 'refs/heads/relay-vnext-fixtures'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact candidate revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run bounded offline load fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(id -u)" -ne 0
+          printf 'Tested revision: %s\n' "$GITHUB_SHA"
+          work=$(mktemp -d "$RUNNER_TEMP/relay-load.XXXXXX")
+          mkdir -m 700 "$work/home"
+          # Reviewed standard-library fixture; no dependencies, provider
+          # adapters, or network calls. Cleared environment is not OS isolation.
+          set +e
+          env -i HOME="$work/home" TMPDIR="$work" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+            PYTHONDONTWRITEBYTECODE=1 /usr/bin/timeout 20m /usr/bin/python3 -u \
+            tests/relay_vnext_load.py --tasks 10000 --lanes 100 --parallelism 8 \
+            2>&1 | tee "$work/load.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          test "${statuses[1]}" -eq 0
+          /usr/bin/python3 - "$work/load.log" "${statuses[0]}" "$GITHUB_SHA" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          from pathlib import Path
+          log, rc, sha, summary = sys.argv[1:]
+          prefix = "RELAY_VNEXT_LOAD "
+          rows = [line[len(prefix):] for line in Path(log).read_text(encoding="utf-8").splitlines()
+                  if line.startswith(prefix)]
+          report = json.loads(rows[0]) if len(rows) == 1 else {}
+          expected = {
+              "primary_tasks": 10000, "synthetic_recipient_lanes": 100,
+              "configured_max_threads": 8, "lane_threads_used": 8,
+              "peak_concurrent_lane_threads": 8, "verified_primary_snapshots": 10000,
+              "held_primary_tasks": 10, "spent_primary_tasks": 10000,
+              "unexpected_errors": 0, "duplicate_primary_arm_winners": 0,
+              "providers_called_by_harness": 0, "total_primary_plus_probe_tasks": 10100
+          }
+          counts = dict.fromkeys(("seeded", "submitted", "claimed", "arm_winners",
+                                  "arm_replays_denied"), 10000)
+          counts.update(RELEASED=9990, UNKNOWN=5, CONFLICT=5)
+          probes = {"submitted": 100, "held_recipients_denied": 10,
+                    "released_recipients_claimed": 90, "prearm_closed": 90}
+          ledger = {"grants": 10000, "tasks": 10000, "outbox": 10000, "facts": 19995}
+          passed = (int(rc) == 0 and len(rows) == 1
+                    and report.get("passed") is True
+                    and report.get("fixture_only") is True
+                    and report.get("external_provider_execution_verified") is False
+                    and all(type(report.get(k)) is int and report[k] == v for k, v in expected.items())
+                    and report.get("primary_counts") == counts
+                    and report.get("verified_primary_ledger_counts") == ledger
+                    and report.get("separate_unarmed_probes") == probes)
+          print("RELAY_VNEXT_LOAD_GATE " + json.dumps(
+              {"commit": sha, "exit_status": int(rc), "passed": passed,
+               "scope": "offline synthetic SQLite fixture only"}, sort_keys=True))
+          with open(summary, "a", encoding="utf-8") as f:
+              f.write(f"Commit: `{sha}`\n\nLoad fixture: **{'PASS' if passed else 'FAIL'}**; "
+                      f"exit status: {rc}. "
+                      "100 logical lanes are not 100 live agents. No provider execution attested.\n")
+          raise SystemExit(0 if passed else 1)
+          PY
