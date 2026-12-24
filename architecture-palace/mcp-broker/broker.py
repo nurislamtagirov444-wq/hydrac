@@ -120,6 +120,63 @@ def _receipt(stage, reason, revision, request_id="", digest=""):
     return data
 
 
+def _close_cleanly(handle):
+    if handle is None:
+        return True
+    try:
+        handle.close()
+        return True
+    except Exception:
+        return False
+
+
+def _cleanup(rx, tx, worker, attempted):
+    """Best-effort cleanup; False means isolate this broker, never retry.
+
+    A failed start with no observable PID is not proven to have spawned
+    nothing. A killed worker is not proven dead until it is checked again.
+    Failure of one cleanup action must not skip the remaining actions.
+    """
+    clean = _close_cleanly(tx)
+    if not _close_cleanly(rx):
+        clean = False
+    if worker is None:
+        return clean and not attempted
+    try:
+        pid = worker.pid
+    except Exception:
+        return False
+    if pid is None:
+        closed = _close_cleanly(worker)
+        return closed and clean and not attempted
+
+    try:
+        running = worker.is_alive()
+        if type(running) is not bool:
+            raise ValueError("unverified worker state")
+    except Exception:
+        clean = False
+        running = True  # make a best-effort kill even if liveness is unknown
+    if running:
+        try:
+            worker.kill()
+        except Exception:
+            clean = False
+    try:
+        worker.join(timeout=1)
+    except Exception:
+        clean = False
+    try:
+        dead = worker.is_alive() is False
+    except Exception:
+        dead = False
+    if not dead:
+        return False
+    if not _close_cleanly(worker):
+        clean = False
+    return clean
+
+
 class Broker:
     """Trusted owner supplies grants. A caller cannot set grants or scenarios via JSON."""
 
@@ -138,6 +195,7 @@ class Broker:
         self._rev = 1
         self._lock = threading.Lock()
         self._slot = threading.Lock()
+        self._poisoned = False  # process-local, deliberately no reset API
         self._ctx = mp.get_context("spawn")
 
     def revoke(self, profile, server, tool):
@@ -165,9 +223,13 @@ class Broker:
             rid = req["id"]
             if (profile, server, tool) not in self._grants:
                 return _receipt("denied", "not-granted", rev, rid)
+            if self._poisoned:
+                return _receipt("denied", "broker-poisoned", rev, rid)
         if not self._slot.acquire(blocking=False):
             return _receipt("denied", "busy", rev, rid)
         rx = tx = worker = None
+        attempted = handoff_close_failed = False
+        cleanup_ok = False
         try:
             with self._lock:  # authorization and handing request to child form one boundary
                 rev = self._rev
@@ -175,36 +237,52 @@ class Broker:
                     return _receipt("denied", "stale-policy", rev, rid)
                 if (profile, server, tool) not in self._grants:
                     return _receipt("denied", "not-granted", rev, rid)
+                # Recheck after obtaining the slot: an earlier in-flight call
+                # may have latched poison since the initial policy decision.
+                if self._poisoned:
+                    return _receipt("denied", "broker-poisoned", rev, rid)
                 rx, tx = self._ctx.Pipe(duplex=False)
                 worker = self._ctx.Process(target=_fixture,
                                            args=(tx, server, raw, self._scenario), daemon=True)
                 deadline = time.monotonic() + self._ms / 1000
+                attempted = True
                 worker.start()
-                tx.close()
+                try:
+                    tx.close()
+                except Exception:
+                    handoff_close_failed = True
+                    raise
             if not rx.poll(max(0, deadline - time.monotonic())):
-                return _receipt("unknown", "timeout", rev, rid)
-            reply = rx.recv_bytes(REPLY_LIMIT)
-            _result(reply, req, server, tool)
-            if time.monotonic() >= deadline:
-                return _receipt("unknown", "timeout", rev, rid)
-            return _receipt("completed", "fixture-result", rev, rid, hashlib.sha256(reply).hexdigest())
-        except (OSError, EOFError, ValueError, RuntimeError, RecursionError):
-            # A local delivery fault or unusable result cannot establish non-execution.
-            return _receipt("unknown", "no-valid-receipt", rev, rid)
+                outcome = _receipt("unknown", "timeout", rev, rid)
+            else:
+                reply = rx.recv_bytes(REPLY_LIMIT)
+                _result(reply, req, server, tool)
+                if time.monotonic() >= deadline:
+                    outcome = _receipt("unknown", "timeout", rev, rid)
+                else:
+                    outcome = _receipt("completed", "fixture-result", rev, rid,
+                                       hashlib.sha256(reply).hexdigest())
+        except Exception:
+            # Delivery, decoding and worker faults are not proof of non-execution.
+            # Do not expose raw process/transport error detail.
+            outcome = _receipt("unknown", "no-valid-receipt", rev, rid)
         finally:
             try:
-                if tx is not None:
-                    tx.close()
-                if rx is not None:
-                    rx.close()
-                if worker is not None and worker.pid is not None:
-                    if worker.is_alive():
-                        worker.kill()
-                    worker.join(timeout=1)
-                    if not worker.is_alive():
-                        worker.close()
+                cleanup_ok = _cleanup(rx, tx, worker, attempted) and not handoff_close_failed
+            except Exception:
+                cleanup_ok = False
             finally:
-                self._slot.release()
+                # Quarantine must be published before another caller can obtain
+                # the slot. There is deliberately no in-process unpoison action.
+                try:
+                    if not cleanup_ok:
+                        with self._lock:
+                            self._poisoned = True
+                finally:
+                    self._slot.release()
+        if not cleanup_ok:
+            return _receipt("unknown", "cleanup-unverified", rev, rid)
+        return outcome
 
 
 def request(request_id, tool, arguments):
