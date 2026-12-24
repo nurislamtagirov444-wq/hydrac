@@ -297,7 +297,7 @@ jobs:
           if sum(new_counts.values())<42 or prior_count+sum(new_counts.values())<522 or total<522:
               raise SystemExit("Prior integrated Python regression count shrank")
           if extra_cases!=584: raise SystemExit("Prior benchmark cases count mismatch")
-          if relay_named!=307 or not relay_counts or relay_named!=sum(relay_counts.values()):
+          if relay_named!=313 or relay_counts.get("test_relay_vnext_export")!=6 or relay_named!=sum(relay_counts.values()):
               raise SystemExit("Relay fixture named count mismatch")
           print("LIVE01_PYTHON "+json.dumps(dict(prior_named=prior_count,new_named=new_counts,relay_named=relay_named,relay_modules=relay_counts,total_named=total,prior_modules=len(required),prior_additional_cases=extra_cases,live_claims=False),sort_keys=True))
           print("PASS:",total,"tests from",len(files),"modules; journal validated; offline fixtures only, no live model/effort attestation.")
