@@ -2,10 +2,13 @@
   "schema": 1,
   "project": "Architecture Palace",
   "status": "partial_offline",
-  "source": "https://github.com/nurislamtagirov444-wq/hydrac/tree/architecture-palace-20261225/architecture-palace",
+  "source": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace",
   "verified": {
-    "windows_cli_tests": 21,
-    "windows_final_cli_passes": 3,
+    "windows_tests_pass": 100,
+    "linux_tests_pass": 101,
+    "platform_skips": 3,
+    "ci_jobs_pass": 2,
+    "doc_dom_fixture_pass": 2,
     "skill_candidate_static_matches": 6,
     "sources": 12,
     "provider_calls": 0,
@@ -14,47 +17,67 @@
   "modules": [
     {
       "id": "P01",
-      "status": "offline CLI partial"
+      "status": "Офлайн CLI проверен",
+      "detail": "Выбор профиля и снимок разрешений в тестовом CLI; ссылки на авторизацию вместо секретов. Это план, не действие.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace/profile-cli"
     },
     {
       "id": "P02",
-      "status": "policy planner only"
+      "status": "Два тестовых обработчика",
+      "detail": "Два локальных тестовых обработчика, проверка разрешений, отказ и удержание UNKNOWN. Нет живого MCP-транспорта.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace/mcp-broker"
     },
     {
       "id": "P03",
-      "status": "design"
+      "status": "Чтение тестового Relay",
+      "detail": "Чтение состояния одной синтетической задачи из закреплённого Relay. Нет запуска внешних агентов и второго журнала.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace/relay-adapter"
     },
     {
       "id": "P04",
-      "status": "design; live auth pending"
+      "status": "Офлайн макет профилей",
+      "detail": "Раздельные временные каталоги и офлайн-план A→B→A. Реальный вход, сохранение чатов и активное переключение не проверены.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace/opencode-adapter"
     },
     {
       "id": "P05",
-      "status": "design"
+      "status": "Тестовый GitHub-адаптер",
+      "detail": "Чтение синтетических ревизий, сравнение и имитация draft PR без внешних эффектов. Нет живого доступа.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace/github-broker"
     },
     {
       "id": "P06",
-      "status": "design"
+      "status": "C CLI: Windows и Linux",
+      "detail": "Нативная C-утилита собрана и запущена на обеих ОС. Не является песочницей для недоверенного кода.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace/native-devkit"
     },
     {
       "id": "P07",
-      "status": "static catalog"
+      "status": "Каталог и карантин",
+      "detail": "12 источников, 6 кандидатов в карантине. Проверка целостности не доказывает лицензию; установка не выполнялась.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace/skills-guard"
     },
     {
       "id": "P08",
-      "status": "documentation"
+      "status": "DOM-фикстура проверена",
+      "detail": "Карта состояния для человека и машины. Проверена DOM-фикстура, не производственный браузер.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/tree/890b5c154e39dbb2d8cb032473bfb712ec58694a/architecture-palace/docs-site"
     },
     {
       "id": "P09",
-      "status": "partial"
+      "status": "Реальная приёмка не завершена",
+      "detail": "На закреплённой версии 201 успешный запуск именованного теста на двух ОС, 3 платформенных пропуска. Живые сценарии не подтверждены.",
+      "evidence": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51653573280"
     }
   ],
   "limits": [
-    "No actual MCP execution",
-    "No verified real account isolation or sign-in",
-    "No credential access",
-    "No paid API",
-    "No live model or provider verification",
-    "Skills catalog is not an installation manifest"
-  ]
+    "No live MCP/server protocol acceptance; local fixture handlers only",
+    "No real account isolation or sign-in verified; no credential access",
+    "No paid API or live model/provider verification",
+    "Skills catalog is not an installation manifest or license clearance",
+    "One canonical Relay is read only from a synthetic fixture; no real dispatch",
+    "No independent production visual acceptance"
+  ],
+  "ci": "https://github.com/nurislamtagirov444-wq/hydrac/actions/runs/51653573280",
+  "source_sha": "890b5c154e39dbb2d8cb032473bfb712ec58694a"
 }

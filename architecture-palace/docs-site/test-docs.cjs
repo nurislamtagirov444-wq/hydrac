@@ -12,6 +12,6 @@ assert.equal(results.textContent,'Показано 9 из 9');
 for(const q of ['opencode','github','mcp']){search.value=q;handlers.input();assert.ok(cards.some(c=>!c.hidden));assert.ok(cards.some(c=>c.hidden));assert.equal(empty.hidden,true)}
 search.value='zz-no-result-123';handlers.input();assert.equal(empty.hidden,false);assert.equal(cards.filter(c=>!c.hidden).length,0);
 handlers.clear();assert.equal(cards.filter(c=>!c.hidden).length,9);assert.equal(empty.hidden,true);
-const idx=JSON.parse(fs.readFileSync('agent-index.json','utf8'));assert.equal(idx.modules.length,9);assert.equal(idx.verified.provider_calls,0);
+const idx=JSON.parse(fs.readFileSync('agent-index.json','utf8'));assert.equal(idx.modules.length,9);assert.equal(idx.verified.provider_calls,0);assert.equal(idx.verified.windows_tests_pass+idx.verified.linux_tests_pass,201);assert.equal(idx.verified.platform_skips,3); assert.ok(/^[0-9a-f]{40}$/.test(idx.source_sha)); assert.ok(idx.source.includes(idx.source_sha)); for(const m of idx.modules){const key=m.id.toLowerCase();const card=parts.find(x=>x[1].startsWith(key+' '));assert.ok(card&&card[2].includes(m.status)&&card[2].includes(m.detail)&&card[2].includes(m.evidence));} assert.ok(html.includes(idx.ci));assert.ok(!html.includes('/tree/architecture-palace-20261225/'));
 for(const filename of ['agent-index.json','llms.txt'])assert.ok(fs.existsSync(filename));
 console.log('PASS 9 cards, three searches, empty state, clear, machine index and local documents (DOM fixture, not browser).');

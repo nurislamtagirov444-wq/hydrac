@@ -188,14 +188,87 @@ def verify(cat, manifest_raw, payload_raw, reviewed_sha256):
                    reviewed_manifest_sha256=reviewed_sha256)
 
 
+def local_path(path, *, windows=None):
+    """Narrow lexical policy before any filesystem call; not root confinement."""
+    try:
+        raw = os.fspath(path)
+    except TypeError:
+        raise Reject("unsafe-local-path") from None
+    check(type(raw) is str and bool(raw) and all(32 <= ord(ch) != 127 for ch in raw),
+          "unsafe-local-path")
+    if windows is None:
+        windows = os.name == "nt"
+    if windows:
+        normalized = raw.replace("/", "\\")
+        check(not normalized.startswith("\\"), "unsafe-local-path")
+        if re.match(r"[A-Za-z]:", normalized, re.ASCII):
+            check(normalized[2:3] == "\\", "unsafe-local-path")
+            normalized = normalized[3:]
+        reserved = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
+        for part in normalized.split("\\"):
+            if part == ".":
+                continue
+            check(part not in ("", "..") and not part.endswith((".", " "))
+                  and not any(ch in ':<>|?*"' for ch in part), "unsafe-local-path")
+            stem = part.split(".", 1)[0].rstrip(" ").upper()
+            check(stem not in reserved
+                  and re.fullmatch(r"(?:COM|LPT)[0-9\u00b9\u00b2\u00b3]", stem) is None,
+                  "unsafe-local-path")
+    else:
+        # POSIX local absolute paths are allowed, but network-style prefixes,
+        # Windows path syntax, URI schemes and parent traversal are not.
+        check(not raw.startswith("//") and "\\" not in raw and ":" not in raw
+              and ".." not in raw.split("/"), "unsafe-local-path")
+    return raw
+
+
+def regular_local_metadata(st):
+    # On Windows lstat exposes FILE_ATTRIBUTE_REPARSE_POINT for link-like
+    # entries. Reject this bit even if the reported mode is regular.
+    return (stat.S_ISREG(st.st_mode)
+            and not (getattr(st, "st_file_attributes", 0)
+                     & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+            and 0 <= st.st_size <= MAX_INPUT)
+
+
+def same_file_observation(before, after):
+    return (regular_local_metadata(after) and before.st_ino != 0
+            and before.st_dev == after.st_dev and before.st_ino == after.st_ino
+            and before.st_size == after.st_size
+            and before.st_mtime_ns == after.st_mtime_ns)
+
+
 def read_limited(path):
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
-    with os.fdopen(fd, "rb") as f:
-        st = os.fstat(f.fileno())
-        check(stat.S_ISREG(st.st_mode) and st.st_size <= MAX_INPUT, "not-regular-or-oversize")
-        data = f.read(MAX_INPUT + 1)
-    check(len(data) <= MAX_INPUT, "size")
-    return data
+    path = local_path(path)
+    try:
+        before = os.lstat(path)
+        check(regular_local_metadata(before), "not-regular-or-oversize")
+        flags = (os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+                 | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                 | getattr(os, "O_CLOEXEC", 0))
+        fd = os.open(path, flags)
+        try:
+            opened = os.fstat(fd)
+            check(same_file_observation(before, opened), "file-changed")
+            chunks, total = [], 0
+            while True:
+                # Request at most MAX_INPUT + 1 bytes in total, even if the
+                # regular file grows after lstat/fstat.
+                chunk = os.read(fd, min(65536, MAX_INPUT + 1 - total))
+                if not chunk:
+                    break
+                total += len(chunk)
+                check(total <= MAX_INPUT, "size")
+                chunks.append(chunk)
+            after = os.fstat(fd)
+            check(same_file_observation(opened, after)
+                  and total == after.st_size, "file-changed")
+            return b"".join(chunks)
+        finally:
+            os.close(fd)
+    except OSError:
+        # Do not echo host paths or OS exception text.
+        raise Reject("input-unavailable") from None
 
 
 def main(args=None):

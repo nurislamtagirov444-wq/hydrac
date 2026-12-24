@@ -10,6 +10,8 @@ from dataclasses import astuple, dataclass
 from enum import Enum
 from types import MappingProxyType
 
+MAX_WALL_TIME = 2**53 - 1  # exactly representable in SQLite REAL
+
 
 class Denied(ValueError):
     """Invalid or unauthorized request; never reinterpret as permission."""
@@ -169,17 +171,59 @@ class FixtureBroker:
         self.repo, self.clock = repo, clock
         self.grants = tuple(grants)
         self.db = sqlite3.connect(database, timeout=5)
-        self.db.execute("""CREATE TABLE IF NOT EXISTS p05_guard(
-          op TEXT PRIMARY KEY NOT NULL, repo TEXT NOT NULL, head TEXT NOT NULL,
-          base TEXT NOT NULL, pins TEXT NOT NULL, state TEXT NOT NULL
-          CHECK(state IN ('UNKNOWN','CONFIRMED_FIXTURE')), number INTEGER,
-          UNIQUE(repo,head,base))""")
+        try:
+            with self.db:
+                # Create the operation table and clock checkpoint together on
+                # a new fixture DB; do not silently initialize legacy history.
+                self.db.execute("BEGIN IMMEDIATE")
+                tables = {r[0] for r in self.db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'")}
+                if "p05_clock_guard" in tables and "p05_guard" not in tables:
+                    raise Denied("fixture operation reservations missing")
+                self.db.execute("""CREATE TABLE IF NOT EXISTS p05_guard(
+                  op TEXT PRIMARY KEY NOT NULL, repo TEXT NOT NULL, head TEXT NOT NULL,
+                  base TEXT NOT NULL, pins TEXT NOT NULL, state TEXT NOT NULL
+                  CHECK(state IN ('UNKNOWN','CONFIRMED_FIXTURE')), number INTEGER,
+                  UNIQUE(repo,head,base))""")
+                if "p05_guard" not in tables:
+                    self.db.execute("""CREATE TABLE p05_clock_guard(
+                      singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                      high_water REAL NOT NULL
+                      CHECK(high_water>=0 AND high_water<=9007199254740991))""")
+                    self.db.execute("INSERT INTO p05_clock_guard VALUES(1,0)")
+        except BaseException:
+            self.db.close()
+            raise
 
     def close(self) -> None:
         self.db.close()
 
+    @staticmethod
+    def _valid_time(value) -> bool:
+        return type(value) in (int, float) and 0 <= value <= MAX_WALL_TIME
+
+    def _observe_time(self):
+        # BEGIN IMMEDIATE serializes observations across independent SQLite
+        # clients. Commit the checkpoint even if the subsequent grant check
+        # denies an expired grant. A rollback must not revive it on restart.
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.db.execute("SELECT name FROM sqlite_master WHERE "
+                               "type='table' AND name='p05_clock_guard'").fetchone() is None:
+                raise Denied("no durable clock checkpoint; legacy fixture is read-only")
+            row = self.db.execute(
+                "SELECT high_water FROM p05_clock_guard WHERE singleton=1").fetchone()
+            now = self.clock()
+            if (row is None or not self._valid_time(row[0])
+                    or not self._valid_time(now) or now < row[0]):
+                raise Denied("invalid or regressed fixture clock")
+            if now > row[0]:
+                self.db.execute("UPDATE p05_clock_guard SET high_water=? "
+                                "WHERE singleton=1", (now,))
+        return now
+
     def authorize(self, pins: Pins) -> None:
-        now = self.clock()
+        now = self._observe_time()
         if not any(type(g) is Grant and g.pins == pins and type(g.expires_at) is int
                    and now < g.expires_at for g in self.grants):
             raise Denied("no current exact draft grant")
@@ -204,10 +248,14 @@ class FixtureBroker:
 
     def request_draft(self, op: str, pins: Pins) -> Outcome:
         ident = self._identity(op, pins)
-        existing = self._existing(op, pins, ident)
-        if existing:
-            return existing  # even UNKNOWN never re-submits
-        self.authorize(pins)
+        try:
+            existing = self._existing(op, pins, ident)
+            if existing:
+                return existing  # even UNKNOWN never re-submits
+            self.authorize(pins)
+        except sqlite3.Error:
+            # Cannot prove reservation absent or policy durable. No submission.
+            return Outcome("UNKNOWN")
         # Hold the intent DURABLY BEFORE the first possible side effect. Two
         # processes sharing this DB cannot both win either UNIQUE constraint.
         try:
@@ -215,28 +263,37 @@ class FixtureBroker:
                 self.db.execute("INSERT INTO p05_guard VALUES(?,?,?,?,?,'UNKNOWN',NULL)",
                                 (op, pins.repo, pins.head_ref, pins.base_ref, ident))
         except sqlite3.IntegrityError:
-            raced = self._existing(op, pins, ident)
-            if raced is None:
-                raise
-            return raced
+            try:
+                raced = self._existing(op, pins, ident)
+            except sqlite3.Error:
+                return Outcome("UNKNOWN")
+            return raced if raced is not None else Outcome("UNKNOWN")
+        except sqlite3.Error:
+            # Commit could have happened. Never submit without confirmed hold.
+            return Outcome("UNKNOWN")
         try:
             if not self.repo.lookup(pins):
-                self.authorize(pins)
+                self.authorize(pins)  # fresh durable clock, exact pins and test/grant
                 self.repo.submit_fixture(pins)
             return self.reconcile(op, pins)
-        except (OSError, Denied):
+        except (OSError, Denied, sqlite3.Error):
+            # The durable intent may already have caused a fixture effect.
+            # Do not release or repeat it when evidence/guard I/O fails.
             return Outcome("UNKNOWN")
 
     def reconcile(self, op: str, pins: Pins) -> Outcome:
         ident = self._identity(op, pins)
-        existing = self._existing(op, pins, ident)
+        try:
+            existing = self._existing(op, pins, ident)
+        except sqlite3.Error:
+            return Outcome("UNKNOWN")
         if existing is None:
             raise Denied("operation not reserved")
         if existing.state == "CONFIRMED_FIXTURE":
             return existing  # historical evidence; not a current PR status
         try:
             rows = self.repo.lookup(pins)
-        except (OSError, Denied):
+        except (OSError, Denied, sqlite3.Error):
             return Outcome("UNKNOWN")
         if len(rows) != 1:
             return Outcome("UNKNOWN")
@@ -244,7 +301,13 @@ class FixtureBroker:
         if (type(row) is not Draft or row.is_draft is not True or row.pins != pins
                 or type(row.number) is not int or row.number < 1):
             return Outcome("UNKNOWN")
-        with self.db:
-            self.db.execute("UPDATE p05_guard SET state='CONFIRMED_FIXTURE', number=? "
-                            "WHERE op=? AND pins=? AND state='UNKNOWN'", (row.number, op, ident))
-        return self._existing(op, pins, ident)
+        try:
+            with self.db:
+                self.db.execute("UPDATE p05_guard SET state='CONFIRMED_FIXTURE', number=? "
+                                "WHERE op=? AND pins=? AND state='UNKNOWN'", (row.number, op, ident))
+            confirmed = self._existing(op, pins, ident)
+            return confirmed if confirmed is not None else Outcome("UNKNOWN")
+        except sqlite3.Error:
+            # A row may remain UNKNOWN or another reader may have confirmed;
+            # only a later successful readback can settle it for this caller.
+            return Outcome("UNKNOWN")

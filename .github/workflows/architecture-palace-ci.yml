@@ -59,7 +59,7 @@ jobs:
         shell: bash
         working-directory: source/architecture-palace/mcp-broker
         run: |
-          python -B -m unittest -v test_broker
+          python -B -W error::ResourceWarning -m unittest -v test_broker
           python -B broker.py
       - name: Verify OpenCode offline adapter
         shell: bash
@@ -79,3 +79,7 @@ jobs:
         shell: bash
         working-directory: source
         run: python -B -c 'import os, subprocess, sys; env = dict(os.environ, PYTHONPATH=os.path.abspath("../relay-src")); sys.exit(subprocess.call([sys.executable, "-B", "-m", "unittest", "discover", "-s", "architecture-palace/relay-adapter", "-p", "test_*.py", "-v"], env=env))'
+      - name: Verify five-bot shared image fixture gate
+        shell: bash
+        working-directory: source
+        run: python -B -m unittest discover -s architecture-palace/image-engine -p 'test_*.py' -v

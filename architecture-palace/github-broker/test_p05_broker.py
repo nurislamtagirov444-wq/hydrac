@@ -1,4 +1,5 @@
 import dataclasses
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -186,6 +187,121 @@ class Cases(unittest.TestCase):
         b = self.broker()
         self.assertEqual(b.request_draft("hold", P), Outcome("UNKNOWN"))
         self.assertEqual(b.reconcile("hold", P), Outcome("UNKNOWN"))
+        self.assertEqual(self.repo.calls, 0)
+
+
+    def test_expired_grant_stays_denied_after_clock_rollback_and_restart(self):
+        expired = self.broker(now=210)
+        with self.assertRaises(Denied):
+            expired.request_draft("clock-expired", P)
+        expired.close()
+        restarted = self.broker(now=100)
+        with self.assertRaises(Denied):
+            restarted.request_draft("clock-expired", P)
+        restarted.close()
+        self.assertEqual(self.repo.calls, 0)
+        # A fresh explicit grant under a caught-up clock can authorize.
+        newer = self.broker(grants=(Grant(P, 400),), now=211)
+        self.assertEqual(newer.request_draft("clock-expired", P),
+                         Outcome("CONFIRMED_FIXTURE", 1))
+
+    def test_clock_rollback_between_checks_keeps_reservation(self):
+        values = iter((110, 90))
+        b = FixtureBroker(self.repo, self.database, self.grants, lambda: next(values))
+        self.addCleanup(b.close)
+        self.assertEqual(b.request_draft("clock-race", P), Outcome("UNKNOWN"))
+        self.assertEqual(self.repo.calls, 0)
+        b.close()
+        restarted = self.broker(now=111)
+        self.assertEqual(restarted.request_draft("clock-race", P), Outcome("UNKNOWN"))
+        self.assertEqual(restarted.reconcile("clock-race", P), Outcome("UNKNOWN"))
+        with self.assertRaises(Denied):
+            restarted.request_draft("new-id", P)
+        self.assertEqual(self.repo.calls, 0)
+
+    def test_invalid_clock_is_never_permission(self):
+        for value in (True, -1, "100", float("nan"), float("inf"), 2**53):
+            with self.subTest(value=value), self.assertRaises(Denied):
+                self.broker(now=value).request_draft("invalid-clock", P)
+        self.assertEqual(self.repo.calls, 0)
+
+    def test_legacy_guard_without_checkpoint_cannot_dispatch(self):
+        with sqlite3.connect(self.database) as legacy:
+            legacy.execute("""CREATE TABLE p05_guard(
+                op TEXT PRIMARY KEY NOT NULL, repo TEXT NOT NULL, head TEXT NOT NULL,
+                base TEXT NOT NULL, pins TEXT NOT NULL, state TEXT NOT NULL
+                CHECK(state IN ('UNKNOWN','CONFIRMED_FIXTURE')), number INTEGER,
+                UNIQUE(repo,head,base))""")
+        legacy.close()
+        with self.assertRaises(Denied):
+            self.broker().request_draft("legacy", P)
+        self.assertEqual(self.repo.calls, 0)
+
+    def test_post_submit_update_lock_returns_unknown_and_preserves_hold(self):
+        blocker = sqlite3.connect(self.database)
+        original = self.repo.submit_fixture
+        def submit_then_lock(pins):
+            original(pins)
+            blocker.execute("BEGIN IMMEDIATE")
+        b = self.broker()
+        b.db.execute("PRAGMA busy_timeout=1")
+        self.repo.submit_fixture = submit_then_lock
+        try:
+            self.assertEqual(b.request_draft("update-lock", P), Outcome("UNKNOWN"))
+            self.assertEqual(self.repo.calls, 1)
+        finally:
+            blocker.rollback()
+            blocker.close()
+        b.close()
+        restarted = self.broker(grants=())
+        self.assertEqual(restarted.request_draft("update-lock", P), Outcome("UNKNOWN"))
+        self.assertEqual(restarted.reconcile("update-lock", P),
+                         Outcome("CONFIRMED_FIXTURE", 1))
+        self.assertEqual(self.repo.calls, 1)
+
+    def test_guard_read_failure_returns_unknown_until_separate_reconciliation(self):
+        original = self.repo.submit_fixture
+        def lost_reply(pins):
+            original(pins)
+            raise TimeoutError("fixture response lost")
+        self.repo.submit_fixture = lost_reply
+        b = self.broker()
+        b.db.execute("PRAGMA busy_timeout=1")
+        self.assertEqual(b.request_draft("read-lock", P), Outcome("UNKNOWN"))
+        blocker = sqlite3.connect(self.database)
+        try:
+            blocker.execute("BEGIN EXCLUSIVE")
+            self.assertEqual(b.reconcile("read-lock", P), Outcome("UNKNOWN"))
+            self.assertEqual(b.request_draft("read-lock", P), Outcome("UNKNOWN"))
+            self.assertEqual(self.repo.calls, 1)
+        finally:
+            blocker.rollback()
+            blocker.close()
+        self.assertEqual(b.reconcile("read-lock", P), Outcome("CONFIRMED_FIXTURE", 1))
+        self.assertEqual(self.repo.calls, 1)
+
+
+    def test_expiry_between_checks_keeps_reservation_without_submission(self):
+        values = iter((199, 200))
+        b = FixtureBroker(self.repo, self.database, self.grants, lambda: next(values))
+        self.addCleanup(b.close)
+        self.assertEqual(b.request_draft("expired-at-dispatch", P), Outcome("UNKNOWN"))
+        self.assertEqual(b.reconcile("expired-at-dispatch", P), Outcome("UNKNOWN"))
+        self.assertEqual(self.repo.calls, 0)
+
+    def test_ref_drift_after_first_observation_holds_without_dispatch(self):
+        b = self.broker()
+        original = self.repo.lookup
+        def drift(pins):
+            rows = original(pins)
+            self.repo.refs[pins.base_ref] = "d"*40
+            return rows
+        self.repo.lookup = drift
+        self.assertEqual(b.request_draft("drift-at-dispatch", P), Outcome("UNKNOWN"))
+        self.assertEqual(self.repo.calls, 0)
+        self.repo.refs[P.base_ref] = P.base_sha
+        self.repo.lookup = original
+        self.assertEqual(self.broker().request_draft("drift-at-dispatch", P), Outcome("UNKNOWN"))
         self.assertEqual(self.repo.calls, 0)
 
 
