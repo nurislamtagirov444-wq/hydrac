@@ -205,6 +205,8 @@ class EvidenceGateTests(unittest.TestCase):
         # Simulate damaged fixture bytes logically via a separate trusted
         # test-only SQLite connection with FK enforcement deliberately off.
         with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("PRAGMA foreign_keys=OFF")
+            self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 0)
             db.execute("INSERT INTO fixture_evidence_intake VALUES(?,?,?,?,?,?)",
                        ("orphan", 1, "o", 1, "PENDING", 0))
         before = self.rows()
