@@ -74,6 +74,28 @@ def _filter_list(response, rid):
     return mcp._encode(value)
 
 
+def _version_error_data(response, request):
+    """Complete only the pinned facade's known unsupported-version error.
+
+    The modern schema requires both supported and requested. Echo only the
+    validated bounded YYYY-MM-DD token, never arbitrary request metadata.
+    Preserve every other response, including malformed version errors.
+    """
+    value = _parse(response)
+    error = value.get("error") if type(value) is dict else None
+    if (type(error) is not dict or error.get("code") != -32022
+            or error.get("data") != {"supported": [mcp.PROTOCOL_VERSION]}):
+        return response
+    params = request.get("params")
+    meta = params.get("_meta") if type(params) is dict else None
+    requested = meta.get(mcp._PREFIX + "protocolVersion") if type(meta) is dict else None
+    if (type(requested) is not str or mcp._DATE.fullmatch(requested) is None
+            or requested == mcp.PROTOCOL_VERSION):
+        return response
+    error["data"]["requested"] = requested
+    return mcp._encode(value)
+
+
 class ReadOnlyStdio:
     """Fixed host identity; only scoped read methods may enter the pure facade."""
 
@@ -121,6 +143,7 @@ class ReadOnlyStdio:
                        and b"\n" not in response and b"\r" not in response, -32603)
             if method == "tools/list":
                 response = _filter_list(response, rid)
+            response = _version_error_data(response, request)
             mcp._check(1 <= len(response) <= mcp.MAX_FRAME, -32603)
             return response
         except mcp._Fault as error:
