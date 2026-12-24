@@ -1,0 +1,49 @@
+name: RELAY12 official Inspector package metadata only
+on:
+  push:
+    branches: [ss/relay12-d1-inspector-preflight]
+    paths: [.github/workflows/relay12-inspector-preflight.yml]
+permissions: {}
+jobs:
+  verify-package:
+    if: github.repository == 'nurislamtagirov444-wq/hydrac' && github.ref == 'refs/heads/ss/relay12-d1-inspector-preflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch fixed official registry metadata and verify tarball without installing or executing
+        shell: bash
+        run: |
+          set -euo pipefail
+          private=$(mktemp -d "$RUNNER_TEMP/inspector-metadata.XXXXXX")
+          curl --fail --silent --show-error --proto '=https' --max-time 20 --max-filesize 524288 'https://registry.npmjs.org/@modelcontextprotocol%2finspector/2.20.0' -o "$private/metadata.json"
+          python3 - "$private/metadata.json" <<'PY'
+          import json,re,sys
+          p=json.load(open(sys.argv[1],encoding="utf-8"))
+          assert p["name"]=="@modelcontextprotocol/inspector" and p["version"]=="2.20.0"
+          assert p["dist"]["tarball"]=="https://registry.npmjs.org/@modelcontextprotocol/inspector/-/inspector-2.20.0.tgz"
+          assert re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==",p["dist"]["integrity"])
+          repo=p["repository"]["url"] if isinstance(p["repository"],dict) else p["repository"]
+          assert repo in ("https://github.com/modelcontextprotocol/inspector.git","git+https://github.com/modelcontextprotocol/inspector.git","https://github.com/modelcontextprotocol/inspector")
+          print("INSPECTOR_META "+json.dumps(dict(name=p["name"],version=p["version"],integrity=p["dist"]["integrity"],repo=repo,gitHead=p.get("gitHead"),node=p.get("engines",{}).get("node")),sort_keys=True))
+          PY
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 104857600 'https://registry.npmjs.org/@modelcontextprotocol/inspector/-/inspector-2.20.0.tgz' -o "$private/inspector.tgz"
+          python3 - "$private/metadata.json" "$private/inspector.tgz" <<'PY'
+          import base64,hashlib,json,sys,tarfile
+          from pathlib import Path
+          meta=json.load(open(sys.argv[1],encoding="utf-8"))
+          data=Path(sys.argv[2]).read_bytes()
+          assert len(data)<=104857600
+          sri="sha512-"+base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
+          assert sri==meta["dist"]["integrity"]
+          with tarfile.open(sys.argv[2],"r:gz") as t:
+              entries=t.getmembers()
+              members=[m for m in entries if m.name=="package/package.json"]
+              assert len(members)==1 and members[0].isfile() and 0<members[0].size<=131072
+              f=t.extractfile(members[0]); package=json.loads(f.read().decode("utf-8"))
+              assert package["name"]==meta["name"] and package["version"]==meta["version"]
+              binary=package["bin"]["mcp-inspector"]
+              assert isinstance(binary,str) and not binary.startswith("/") and ".." not in binary.split("/")
+              assert any(m.name=="package/"+binary.lstrip("./") and m.isfile() for m in entries)
+          print("INSPECTOR_TARBALL "+json.dumps(dict(bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),integrity=sri,version=package["version"],binary=binary,registry_verified=True,executed=False),sort_keys=True))
+          PY
+          node --version
