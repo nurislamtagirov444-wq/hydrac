@@ -33,11 +33,11 @@ def install(driver, snapshot):
     (() => {
       const repo='nurislamtagirov444-wq/hydrac', raw='https://raw.githubusercontent.com/'+repo+'/';
       const root='https://api.github.com/repos/'+repo+'/commits/ssfx-current';
-      const s=window.fx={sha:'a'.repeat(40), mode:'ok', tag:1, calls:[], release:null};
+      const s=window.fx={sha:'a'.repeat(40), mode:'ok', tag:1, calls:[], release:null, at:null};
       const stamp=()=>new Date(Math.max(Date.now(), Date.parse(window.HQ_DATA.source.observed_at)))
                             .toISOString().replace(/\.\d{3}Z$/,'Z');
       const pack=()=>{
-        const at=stamp(), rec=(kind,id)=>({kind,id:String(id),at,source:s.sha});
+        const at=s.at, rec=(kind,id)=>({kind,id:String(id),at,source:s.sha});
         return {schema:'ssfx.worker_observation.v1',project:repo,generated_at:at,
           identity_verified:false,live_telemetry:false,active_workers:null,
           rows:[4,3,2,9].map((pr,i)=>({id:'D'+(i+1),inbox_pr:pr,
@@ -50,7 +50,7 @@ def install(driver, snapshot):
         const req=new Request(input,opts), u=req.url;
         s.calls.push([u,req.method,req.credentials,req.cache,req.redirect,req.referrerPolicy]);
         const reply=(body,status=200)=>new Response(body,{status,headers:{'Content-Type':'application/json'}});
-        if(u===root)return Promise.resolve(reply(JSON.stringify({sha:s.sha,commit:{committer:{date:stamp()}}})));
+        if(u===root){s.at=stamp();return Promise.resolve(reply(JSON.stringify({sha:s.sha,commit:{committer:{date:s.at}}})));}
         if(u===raw+s.sha+'/coordination/task-journal.json')
           return Promise.resolve(reply(JSON.stringify(JOURNAL)));
         if(u!==raw+s.sha+'/coordination/worker-observation.json')return Promise.reject(Error('unexpected route'));
