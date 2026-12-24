@@ -5,7 +5,7 @@ PROGRAM=Path(__file__).with_name("palace.py")
 class CLI(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
-        self.root=Path(self.tmp.name)
+        self.root=Path(self.tmp.name).resolve()
         self.config=self.root/"profiles.json"
         self.data={"profiles":[{"id":"a","provider":"fixture","auth":"fixture","credential_ref":"none","model":"fixture","effort":"none","servers":{"catalog":["read"],"build":["inspect"]}},{"id":"b","provider":"fixture","auth":"fixture","credential_ref":"none","model":"fixture","effort":"none","servers":{"catalog":["read"]}}]}
         self.write()
@@ -140,6 +140,21 @@ class CLI(unittest.TestCase):
         with closing(sqlite3.connect(db)) as c, c:
             c.execute("CREATE TRIGGER foreign_trigger AFTER UPDATE ON selection BEGIN SELECT 1; END")
         self.assert_foreign_preserved(db)
+
+    def test_wrong_schema_version_denied(self):
+        db=self.root/"state.sqlite3"
+        self.cli("select","a")
+        with closing(sqlite3.connect(db)) as c, c:
+            c.execute("PRAGMA user_version=2")
+        self.assert_foreign_preserved(db)
+
+    def test_marked_database_with_unexpected_sidecar_denied(self):
+        db=self.root/"state.sqlite3"
+        self.cli("select","a")
+        sidecar=db.with_name(db.name+"-journal")
+        sidecar.write_bytes(b"fixture sidecar must not be recovered or removed")
+        self.assert_foreign_preserved(db)
+        self.assertEqual(sidecar.read_bytes(),b"fixture sidecar must not be recovered or removed")
 
     def test_preexisting_empty_or_non_database_file_denied(self):
         for name,value in (("empty.sqlite3",b""),("not-sqlite.sqlite3",b"fixture other content")):
