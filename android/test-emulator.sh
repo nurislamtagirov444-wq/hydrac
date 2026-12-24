@@ -4,6 +4,15 @@ set -euo pipefail
 
 die() { printf 'FAIL [%s]: %s\n' "$phase" "$*" >&2; exit 1; }
 bounded() { local secs=$1; shift; timeout -k 5s "${secs}s" "$@"; }
+phase=runner-guard
+# This acceptance permission is limited to the exact disposable public CI job.
+# https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
+   ${RUNNER_OS:-} == Linux && ${RUNNER_ARCH:-} == X64 &&
+   ${GITHUB_REPOSITORY:-} == nurislamtagirov444-wq/hydrac &&
+   ${GITHUB_REF:-} == refs/heads/fx-android-acceptance &&
+   ${GITHUB_JOB:-} == emulator && ${GITHUB_EVENT_NAME:-} == push &&
+   ${GITHUB_RUN_ATTEMPT:-} == 1 ]] || die 'not the authorized disposable CI job'
 phase=artifacts
 sdk=${ANDROID_HOME:?ANDROID_HOME must name the installed SDK}
 [[ $sdk == /* ]] || die 'SDK must be absolute'
@@ -23,6 +32,32 @@ img='system-images;android-35;google_apis;x86_64'
 name=agentdesk-smoke
 dir="$ANDROID_AVD_HOME/$name.avd"
 log="$work/emulator.log"
+pid=
+acl_saved=0
+acl_file="$work/kvm-acl.txt"
+finish() {
+  local rc=$?; trap - EXIT; set +e
+  if (( rc != 0 )) && [[ -s $log ]]; then
+    printf 'Failed phase: %s; emulator diagnostic:\n' "$phase" >&2
+    tail -60 "$log" | sed -E 's/(Sending adb public key|androidboot.qemu.adb.pubkey=).*/\1 [omitted]/' >&2
+  fi
+  if [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null
+    for _ in {1..5}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    kill -KILL "$pid" 2>/dev/null || :
+  fi
+  if [[ -n $pid ]]; then wait "$pid" 2>/dev/null || :; fi
+  if (( acl_saved )); then
+    if bounded 15 sudo -n setfacl --set-file="$acl_file" /dev/kvm; then
+      echo 'Original /dev/kvm ACL restored.'
+    else
+      echo 'FAIL [cleanup]: could not restore temporary device ACL; disposable runner will be destroyed.' >&2
+      rc=1
+    fi
+  fi
+  exit "$rc"
+}
+trap finish EXIT
 for tool in "$tools/sdkmanager" "$tools/avdmanager" "$bt/apksigner" "$ADB"; do
   [[ -x $tool ]] || die "required SDK tool missing: $tool"
 done
@@ -50,6 +85,34 @@ phase=avd
 # https://developer.android.com/tools/avdmanager
 bounded 420 "$tools/sdkmanager" --sdk_root="$sdk" 'emulator' "$img" </dev/null
 [[ -x $emu ]] || die 'SDK emulator missing after installation'
+
+phase=kvm-preflight
+[[ -c /dev/kvm && ! -L /dev/kvm ]] || die 'KVM character device unavailable; no software fallback'
+stat -c 'KVM device mode=%a owner=%u group=%g' /dev/kvm
+# GitHub supports hardware acceleration; grant the current runner UID only,
+# on this single device and only in this ephemeral job. No group, udev, or
+# global changes; restore the original ACL in the EXIT trap.
+if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+  command -v getfacl >/dev/null && command -v setfacl >/dev/null || die 'device ACL tools unavailable'
+  bounded 10 getfacl -c /dev/kvm > "$acl_file" || die 'cannot snapshot device ACL'
+  [[ -s $acl_file ]] || die 'empty device ACL snapshot'
+  # Do not let mask recalculation widen another named principal's existing ACL.
+  if grep -Eq '^(user|group):[^:]+:|^mask:' "$acl_file"; then
+    die 'unexpected extended device ACL; refusing to alter it'
+  fi
+  acl_saved=1
+  bounded 15 sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm || die 'temporary per-UID KVM ACL failed'
+  echo 'Temporary KVM device access granted to current CI UID only.'
+fi
+[[ -r /dev/kvm && -w /dev/kvm ]] || die 'KVM device remains inaccessible'
+accel_rc=0
+accel_result=$(bounded 20 "$emu" -accel-check 2>&1) || accel_rc=$?
+printf 'emulator -accel-check exit=%s\n%s\n' "$accel_rc" "$accel_result"
+(( accel_rc == 0 )) && grep -Fx '0' <<<"$accel_result" >/dev/null &&
+  grep -Ei 'KVM.*installed and usable' <<<"$accel_result" >/dev/null ||
+  die 'KVM acceleration not proven; no software fallback'
+echo 'Hardware KVM preflight passed.'
+phase=avd
 bounded 90 "$tools/avdmanager" create avd -n "$name" -k "$img" -p "$dir" --device pixel_2 <<<no
 ini="$ANDROID_AVD_HOME/$name.ini"
 [[ -s $ini ]] || die 'AVD registry absent from isolated ANDROID_AVD_HOME'
@@ -60,39 +123,14 @@ grep -Fx "$name" <<<"$listed" >/dev/null || die 'emulator cannot discover AVD, r
 printf 'AVD creation and emulator discovery verified: %s\n' "$name"
 
 phase=boot
-accel=off; boot_budget=720
-emu_env=()
-if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
-  accel=on; boot_budget=300
-else
-  # https://developer.android.com/studio/run/emulator-commandline
-  # The documented TCG opt-in affects only this emulator process.
-  emu_env=(env ANDROID_I_WANT_MY_TCG=yes)
-  echo 'KVM unavailable; trying documented but unsupported and slow TCG software mode.'
-fi
-printf 'Emulator acceleration=%s, boot+PM deadline=%ss\n' "$accel" "$boot_budget"
-# Do not modify runner users, groups or /dev/kvm permissions.
+boot_budget=300
+printf 'Emulator acceleration=on, boot+PM deadline=%ss\n' "$boot_budget"
 bounded 15 "$ADB" start-server
 devices=$(bounded 8 "$ADB" devices)
 if grep -Eq "^$ANDROID_SERIAL[[:space:]]" <<<"$devices"; then die 'target serial already occupied'; fi
-"${emu_env[@]}" "$emu" -avd "$name" -port 5554 -accel "$accel" -gpu swiftshader -no-window -no-snapshot \
+"$emu" -avd "$name" -port 5554 -accel on -gpu swiftshader -no-window -no-snapshot \
   -no-boot-anim -no-audio -camera-back none -camera-front none >"$log" 2>&1 &
 pid=$!
-finish() {
-  local rc=$?; trap - EXIT; set +e
-  if (( rc != 0 )); then
-    printf 'Failed phase: %s; emulator diagnostic:\n' "$phase" >&2
-    tail -60 "$log" >&2
-  fi
-  if kill -0 "$pid" 2>/dev/null; then
-    kill "$pid" 2>/dev/null
-    for _ in {1..5}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-    kill -KILL "$pid" 2>/dev/null || :
-  fi
-  wait "$pid" 2>/dev/null || :
-  exit "$rc"
-}
-trap finish EXIT
 ad() { bounded 18 "$ADB" -s "$ANDROID_SERIAL" "$@"; }
 probe() { bounded 5 "$ADB" -s "$ANDROID_SERIAL" "$@" 2>/dev/null | tr -d '\r'; }
 until_at=$((SECONDS + boot_budget)); ready=0
@@ -127,7 +165,7 @@ wait_service() {
   done
   die "service $name did not become ready; last status: $status"
 }
-for service in settings connectivity wifi; do wait_service "$service"; done
+for service in settings connectivity wifi input window activity; do wait_service "$service"; done
 phase=offline-wakeup
 ad shell input keyevent KEYCODE_WAKEUP || die 'wakeup failed'
 ad shell wm dismiss-keyguard || die 'dismiss-keyguard failed'
