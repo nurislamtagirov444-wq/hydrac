@@ -281,5 +281,29 @@ class Cases(unittest.TestCase):
         self.assertEqual(self.repo.calls, 1)
 
 
+    def test_expiry_between_checks_keeps_reservation_without_submission(self):
+        values = iter((199, 200))
+        b = FixtureBroker(self.repo, self.database, self.grants, lambda: next(values))
+        self.addCleanup(b.close)
+        self.assertEqual(b.request_draft("expired-at-dispatch", P), Outcome("UNKNOWN"))
+        self.assertEqual(b.reconcile("expired-at-dispatch", P), Outcome("UNKNOWN"))
+        self.assertEqual(self.repo.calls, 0)
+
+    def test_ref_drift_after_first_observation_holds_without_dispatch(self):
+        b = self.broker()
+        original = self.repo.lookup
+        def drift(pins):
+            rows = original(pins)
+            self.repo.refs[pins.base_ref] = "d"*40
+            return rows
+        self.repo.lookup = drift
+        self.assertEqual(b.request_draft("drift-at-dispatch", P), Outcome("UNKNOWN"))
+        self.assertEqual(self.repo.calls, 0)
+        self.repo.refs[P.base_ref] = P.base_sha
+        self.repo.lookup = original
+        self.assertEqual(self.broker().request_draft("drift-at-dispatch", P), Outcome("UNKNOWN"))
+        self.assertEqual(self.repo.calls, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
