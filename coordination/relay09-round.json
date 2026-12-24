@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "round": "RELAY09",
+  "coordinator": "D1",
+  "source_base": "4cd80e066011aa7ba745573c93b9ef5d729f2d0c",
+  "owner_goal": "Verify effective safety guard at local synthetic admission and package the tested read-only module for eventual supported connection.",
+  "assignments": [
+    {
+      "assignee": "D2",
+      "inbox_pr": 3,
+      "branch": "ss/relay09-d2-applied-gate",
+      "owned_paths": [
+        "ssfx/relay_vnext/applied_evidence_gate.py",
+        "tests/test_relay_vnext_applied_evidence_gate.py"
+      ],
+      "scope": "Implement explicit opt-in trusted synthetic AppliedEvidenceGate(store).must_allow_resource_in(db,resource_id) -> None/raise. Read only inside genuine same Store caller-owned write tx, require READY + resolution/reconcile schema, canonical binding and actual occupancy separately checked by BoundFixtureService. For each historical spent mapped resource, block UNKNOWN/CONFLICT (before any new claim/arm), unproven RELEASED legacy/no batch, unresolved/rejected/registry-only/new/late/missing/misbound source, stale/corrupt/orphan/duplicate batch or quarantine. Only exact clean synthetic RELEASED with one immutable APPLIED batch and full current accepted registered/intake/resolution membership, rederived exact lineage and original reviewer/lease, exact canonical resource and core facts+revision may pass this extra gate; grant revoke after historical review must not erase accepted history. Validate globally ambiguous corruption fail closed, other valid resource allowed. Never mutate data, re-evaluate under same tx. New callable only, do not modify existing gate/service/Store/reducer or expose any remote API; no actual external release/provider. Tests complete CE/NL, legacy release denied, late new evidence blocks, corruption, old gate remains conservative, independently isolated resource. If unable to prove safe, hold rather than weaken.",
+      "event": "a-D2-RELAY09-20261224-1137",
+      "challenge": "D2-RELAY09-1137",
+      "base": "4cd80e066011aa7ba745573c93b9ef5d729f2d0c"
+    },
+    {
+      "assignee": "D4",
+      "inbox_pr": 9,
+      "branch": "ss/relay09-d4-applied-gate-acceptance",
+      "owned_paths": [
+        "tests/test_relay_vnext_applied_gate_integration.py"
+      ],
+      "scope": "Independent test-first joint acceptance using specified new `AppliedEvidenceGate(store).must_allow_resource_in(db,resource_id)` (D2 owns implementation), actual BoundFixtureService(...resource_gate=...) on genuine same synthetic Store. Real FixtureReconciler fully reviewed CE/NL then next alias claim and arm in same resource only while effective synthetic gate clean; late intake before successor arm forces deny, successor already UNKNOWN remains spent and subsequent start denied; legacy RELEASED, wrong/missing/stale batch, late new conflict/rejected/unresolved, observer/reviewer rotation, unrelated clean resource, exact rollback and replay no state changes. No implementation or public bypass; fixed tests use only local synthetic inputs, no external provider/account. Tests may initially RED missing implementation, report not run if unsupported.",
+      "event": "a-D4-RELAY09-20261224-1137",
+      "challenge": "D4-RELAY09-1137",
+      "base": "4cd80e066011aa7ba745573c93b9ef5d729f2d0c"
+    },
+    {
+      "assignee": "D3",
+      "inbox_pr": 2,
+      "branch": "ss/relay09-d3-launcher-package",
+      "owned_paths": [
+        "docs/relay/LOCAL_FIXTURE_PACKAGE.md",
+        "tests/test_relay_vnext_launcher_package.py"
+      ],
+      "scope": "Prepare exact portable local fixture source package plan plus test-only packaging verification: explicit minimal files/dependencies for verified read-only launcher, deterministic ZIP or manifest generated only in temporary test directory from exact checked-out source whitelist, no secrets, no database, no personal info, no deployment, no actual account or install. Validate archive member set, no hidden paths or symlinks, integrity hashes, extracted standalone synthetic init/serve for fixed A/B and correct denied result, no network, all subprocess local; document actual supported Codex/ChatGPT feasibility and limits, not a plugin claimed installed. Read-only package is independent of new applied gate; no edits to existing sources.",
+      "event": "a-D3-RELAY09-20261224-1137",
+      "challenge": "D3-RELAY09-1137",
+      "base": "4cd80e066011aa7ba745573c93b9ef5d729f2d0c"
+    }
+  ],
+  "constraints": "G1 supervisor only, reports chat. G2–G5 waiting same-event status already sent, no repeat. Public synthetic source only; no actual external release/account identity/provider/credentials/network endpoint/installation/deployment/paid services/permission bypass or main merge. No reopening unknown outcomes, no historical row mutation."
+}
