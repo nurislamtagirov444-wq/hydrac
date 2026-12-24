@@ -52,8 +52,8 @@ jobs:
           set -euo pipefail
           private=$(mktemp -d "$RUNNER_TEMP/relay11-observation.XXXXXX")
           mkdir -m 700 "$private/home"
-          curl --fail --silent --show-error --proto '=https' --max-time 15 --max-filesize 16384 'https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/de56bba9ea20e604513a29f2b2a28d818ac3091b/coordination/worker-observation.json' -o "$private/observation.json"
-          test "$(git hash-object "$private/observation.json")" = aff97792d5cd157cc8787411288ee0b4a0fdf7e3
+          curl --fail --silent --show-error --proto '=https' --max-time 15 --max-filesize 16384 'https://raw.githubusercontent.com/nurislamtagirov444-wq/hydrac/e170af666eedde21234116671642502d2dc8cc96/coordination/worker-observation.json' -o "$private/observation.json"
+          test "$(git hash-object "$private/observation.json")" = ea5bb0b38596c9e7adc89a08aa00356e3a38b1f1
           cat >"$private/check.sh" <<'SH'
           set -euo pipefail
           test "$(id -u)" != 0
@@ -67,7 +67,7 @@ jobs:
           assert [r["id"] for r in obj["rows"]]==["D1","D2","D3","D4"]
           assert obj["identity_verified"] is False and obj["live_telemetry"] is False and obj["active_workers"] is None
           Path(sys.argv[1]+".canonical").write_bytes(encode_observation(obj))
-          print("RELAY11_REAL_OBSERVATION "+json.dumps(dict(rows=4,fixture=False,source_blob="aff97792d5cd157cc8787411288ee0b4a0fdf7e3",identity_verified=False,live_telemetry=False,active_workers=None),sort_keys=True))
+          print("RELAY11_REAL_OBSERVATION "+json.dumps(dict(rows=4,fixture=False,source_blob="ea5bb0b38596c9e7adc89a08aa00356e3a38b1f1",identity_verified=False,live_telemetry=False,active_workers=None),sort_keys=True))
           PY
           "$node" - "$private/observation.json" <<'JS'
           const fs=require('node:fs'),assert=require('node:assert/strict');
