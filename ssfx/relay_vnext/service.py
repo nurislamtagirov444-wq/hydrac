@@ -198,6 +198,12 @@ class FixtureService:
     def __init__(self, path):
         self._store = Store(path)
         with self._store._tx() as db:
+            # Bound setup writes its marker before any bound service tables.
+            # Reject READY, incomplete or malformed markers before DDL. This
+            # check and legacy setup serialize with bound provisioning.
+            _require(db.execute("""SELECT 1 FROM sqlite_master
+                                   WHERE lower(name)='fixture_bound_service_meta'
+                                   LIMIT 1""").fetchone() is None, "denied")
             for stmt in _SCHEMA:
                 db.execute(stmt)
 
