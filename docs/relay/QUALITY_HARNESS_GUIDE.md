@@ -30,3 +30,11 @@
 
 ## Проверка контракта 
 `python -B -m unittest discover -s tests -p test_quality_harness.py -v`. Не смешивать тестовый структурный PASS с проверенным реальным продуктом. План и история исправлений: [QUALITY_HARNESS_PLAN.md](QUALITY_HARNESS_PLAN.md).
+
+## Quickstart (synthetic demonstration, not product acceptance)
+From a checkout of this repository, create an intentionally synthetic record, then invoke the actual CLI:
+```sh
+python -B -c "import sys,json; from pathlib import Path; sys.path.insert(0,'tests'); from test_quality_harness import make_plan,make_review,make_release; p=make_plan(); v=make_review(p); Path('quality-example.json').write_text(json.dumps({'plan':p,'review':v,'release':make_release(p,v)}),encoding='utf-8')"
+python -B -m ssfx.quality_harness quality-example.json
+```
+Expected: `{\"verdict\": \"PASS\", \"issues\": []}`, exit 0. This means only a synthetically supplied record met the structural contract. Replace every synthetic assertion with independently checked actual evidence before reporting product acceptance. Exit 2 with JSON PARTIAL/BLOCKED means collect/fix the cited evidence; an omitted CLI argument also returns exit 2 with usage on stderr instead of a JSON verdict. Exit 3 means FAIL; stop release. A nonvisual plan has `prototype: null`; never claim a mock/prototype from another plan as real evidence.
