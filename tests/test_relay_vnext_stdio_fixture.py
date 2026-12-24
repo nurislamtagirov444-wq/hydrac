@@ -145,8 +145,19 @@ class ReadOnlyStdioContract(unittest.TestCase):
     def test_version_checks_still_use_pinned_modern_handler(self):
         meta = dict(self.meta)
         meta["io.modelcontextprotocol/protocolVersion"] = "2024-11-05"
-        reply = self.decode(self.adapter.handle(self.frame("server/discover",meta=meta)))
-        self.assertEqual(reply["error"]["code"], -32022)
+        for frame in (self.frame("server/discover",meta=meta),
+                      self.frame("tools/list",meta=meta),
+                      self.tool("relay_whoami",{"project":"p","queue":"q"},meta=meta)):
+            reply = self.decode(self.adapter.handle(frame))
+            self.assertEqual(reply["error"]["code"], -32022)
+            self.assertEqual(reply["error"]["data"], {"supported":[PROTOCOL_VERSION],
+                                                     "requested":"2024-11-05"})
+        for invalid in ("not-a-date", "../private", "x"*512, True, None):
+            bad_meta = dict(self.meta)
+            bad_meta["io.modelcontextprotocol/protocolVersion"] = invalid
+            reply = self.decode(self.adapter.handle(self.frame("server/discover",meta=bad_meta)))
+            self.assertEqual(reply["error"]["code"], -32602)
+            self.assertNotIn("data",reply["error"])
         self.assertIn("error",self.decode(self.adapter.handle(self.frame("tools/list",meta={}))))
         self.assertIn("error",self.decode(self.adapter.handle(self.tool("relay_status",
             {"project":"p","queue":"q","task":"t","file_path":"/tmp/secret"}))))
