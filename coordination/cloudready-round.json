@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "round": "CLOUDREADY",
+  "source_base": "ceb10746477a7ee7591d37ff5440bfbb228e6768",
+  "issued_at": "2026-12-24T09:34:30Z",
+  "deadline": "2026-12-24T10:00:00Z",
+  "goal": "Owner asks all own cloud environments remain accessible/ready; do not remove or disconnect any device including winsetup. No paid purchase, no artificial model calls, no unsupported keepalive or bypass of suspension/quotas.",
+  "scope": "For D2/D4 only, restore their exact archived test chat if the platform supports and they still own it; restore does not start a model turn. Check exact own cloud environment, attach once if offline only when authorized by own platform, leave it accessible and idle. No new chat/model request/terminal command or retry. Existing supported health schedule can check readiness and attach when needed if owner-authorized and supported without creating a separate model-loop. Do not promise continuous online; report auto-suspend separately. D3 original CLOUDPROBE remains awaiting required own authorization; after actual success this standing preference applies, no separate D3 ping or bypass now. One factual status-only receipt, private IDs omitted.",
+  "recipients": [
+    {
+      "dot": "D2",
+      "pr": 3,
+      "event": "a-D2-CLOUDREADY-20261224-1434",
+      "challenge": "D2-CLOUDREADY-1434"
+    },
+    {
+      "dot": "D4",
+      "pr": 9,
+      "event": "a-D4-CLOUDREADY-20261224-1434",
+      "challenge": "D4-CLOUDREADY-1434"
+    }
+  ]
+}
