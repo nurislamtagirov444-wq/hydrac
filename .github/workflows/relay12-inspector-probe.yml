@@ -72,9 +72,11 @@ jobs:
           print("INSPECTOR_LOCK_VERIFIED "+json.dumps(dict(dependencies=len(entries),version=published["version"],tarball_sha256=hashlib.sha256(data).hexdigest(),source_githead_attested=False),sort_keys=True))
           PY
           nodepath="$(dirname "$(command -v node)"):/usr/bin:/bin"
+          : > "$work/user.npmrc"
+          : > "$work/global.npmrc"
           (
             cd "$work/deps"
-            env -i PATH="$nodepath" HOME="$work/home" npm_config_registry=https://registry.npmjs.org/ npm_config_userconfig=/dev/null npm_config_globalconfig=/dev/null npm_config_cache="$work/cache" npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+            env -i PATH="$nodepath" HOME="$work/home" npm_config_registry=https://registry.npmjs.org/ npm_config_userconfig="$work/user.npmrc" npm_config_globalconfig="$work/global.npmrc" npm_config_cache="$work/cache" npm ci --omit=dev --ignore-scripts --no-audit --no-fund
           )
           ln -s "$work/deps/node_modules" "$work/dist/package/node_modules"
       - name: Actual modern Inspector calls in isolated namespace
