@@ -1,0 +1,45 @@
+name: Architecture Palace offline acceptance
+on:
+  push:
+    branches: [architecture-palace-20261225]
+    paths:
+      - 'architecture-palace/profile-cli/**'
+      - 'architecture-palace/native-devkit/**'
+      - 'architecture-palace/docs-site/**'
+      - '.github/workflows/architecture-palace-ci.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact public commit without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/nurislamtagirov444-wq/hydrac.git
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify offline profile CLI
+        shell: bash
+        working-directory: source/architecture-palace/profile-cli
+        run: python -W error::ResourceWarning -m unittest -v test_palace
+      - name: Build native CLI
+        shell: bash
+        working-directory: source/architecture-palace/native-devkit
+        run: |
+          cmake -S . -B build -DBUILD_TESTING=ON
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -V
+      - name: Verify documentation fixture
+        shell: bash
+        working-directory: source/architecture-palace/docs-site
+        run: node test-docs.cjs
