@@ -72,7 +72,13 @@ def _epoch(value):
 
 
 class Store:
-    """One local file per isolated synthetic project; all mutators serialize."""
+    """One local file per isolated synthetic project; all mutators serialize.
+
+    The *_in primitives are internal building blocks for an already open
+    Store._tx. They neither begin nor commit independently. Only a trusted
+    fixture service can invoke them, and all errors must leave the outer
+    transaction so it rolls back. They do not authenticate their caller.
+    """
 
     def __init__(self, path):
         if str(path) in ("", ":memory:"):
@@ -158,17 +164,22 @@ class Store:
         not of its submission/request ID. Uniqueness is permanent even after
         release; byte equality does not detect semantically equivalent actions.
         """
-        binding = _binding(approval_id, task_id, recipient, digest)
         with self._tx() as db:
-            old = self._approved(db, approval_id)
-            if old is not None:
-                _require(old == binding, "immutable fixture grant")
-                return
-            exists = db.execute(
-                "SELECT 1 FROM approvals WHERE task_id=? OR digest=? LIMIT 1",
-                (task_id, digest)).fetchone()
-            _require(exists is None, "fixture task or action already bound")
-            db.execute("INSERT INTO approvals VALUES(?,?,?,?)", binding)
+            return self._seed_in(db, approval_id, task_id, recipient, digest)
+
+    def _seed_in(self, db, approval_id, task_id, recipient, digest):
+        """Internal fixture unit of work. Caller owns transaction and rollback."""
+        _require(db.in_transaction, "active fixture transaction required")
+        binding = _binding(approval_id, task_id, recipient, digest)
+        old = self._approved(db, approval_id)
+        if old is not None:
+            _require(old == binding, "immutable fixture grant")
+            return
+        exists = db.execute(
+            "SELECT 1 FROM approvals WHERE task_id=? OR digest=? LIMIT 1",
+            (task_id, digest)).fetchone()
+        _require(exists is None, "fixture task or action already bound")
+        db.execute("INSERT INTO approvals VALUES(?,?,?,?)", binding)
 
     def submit(self, approval_id, task_id, recipient, digest):
         """Consume a matching seeded fixture grant; atomically append one pointer.
@@ -176,14 +187,19 @@ class Store:
         The task row is the durable one-to-one consumption record. Replays
         return its current view, never recreate the outbox row or spend again.
         """
-        binding = _binding(approval_id, task_id, recipient, digest)
         with self._tx() as db:
-            _require(self._approved(db, approval_id) == binding, "fixture grant mismatch")
-            if db.execute("SELECT 1 FROM tasks WHERE task_id=?", (task_id,)).fetchone() is None:
-                self._must_be_open(db)
-                db.execute("INSERT INTO tasks VALUES(?,'QUEUED',0,1)", (task_id,))
-                db.execute("INSERT INTO outbox VALUES(?,?)", ("assigned:" + task_id, task_id))
-            return self._view(db, task_id)
+            return self._submit_in(db, approval_id, task_id, recipient, digest)
+
+    def _submit_in(self, db, approval_id, task_id, recipient, digest):
+        """Internal fixture unit of work. Caller owns transaction and rollback."""
+        _require(db.in_transaction, "active fixture transaction required")
+        binding = _binding(approval_id, task_id, recipient, digest)
+        _require(self._approved(db, approval_id) == binding, "fixture grant mismatch")
+        if db.execute("SELECT 1 FROM tasks WHERE task_id=?", (task_id,)).fetchone() is None:
+            self._must_be_open(db)
+            db.execute("INSERT INTO tasks VALUES(?,'QUEUED',0,1)", (task_id,))
+            db.execute("INSERT INTO outbox VALUES(?,?)", ("assigned:" + task_id, task_id))
+        return self._view(db, task_id)
 
     def snapshot(self, task_id):
         _id(task_id)
@@ -202,31 +218,41 @@ class Store:
                     """)
 
     def claim(self, task_id, recipient):
+        with self._tx() as db:
+            return self._claim_in(db, task_id, recipient)
+
+    def _claim_in(self, db, task_id, recipient):
+        """Internal fixture unit of work. Caller owns transaction and rollback."""
+        _require(db.in_transaction, "active fixture transaction required")
         _id(task_id)
         _id(recipient)
-        with self._tx() as db:
-            self._must_be_open(db)
-            v = self._view(db, task_id)
-            _require(v["recipient"] == recipient and v["state"] == "QUEUED",
-                     "fixture task not claimable by this slot")
-            self._must_have_free_slot(db, recipient, task_id)
-            db.execute("""
-                UPDATE tasks SET state='CLAIMED', epoch=epoch+1, revision=revision+1
-                WHERE task_id=?
-                """, (task_id,))
-            return self._view(db, task_id)
+        self._must_be_open(db)
+        v = self._view(db, task_id)
+        _require(v["recipient"] == recipient and v["state"] == "QUEUED",
+                 "fixture task not claimable by this slot")
+        self._must_have_free_slot(db, recipient, task_id)
+        db.execute("""
+            UPDATE tasks SET state='CLAIMED', epoch=epoch+1, revision=revision+1
+            WHERE task_id=?
+            """, (task_id,))
+        return self._view(db, task_id)
 
     def close_claim(self, task_id, epoch):
         """Explicit pre-arm closure only. No elapsed time is proof of nonexecution."""
+        with self._tx() as db:
+            return self._close_claim_in(db, task_id, epoch)
+
+    def _close_claim_in(self, db, task_id, epoch):
+        """Internal fixture unit of work. Caller owns transaction and rollback."""
+        _require(db.in_transaction, "active fixture transaction required")
         _id(task_id)
         _epoch(epoch)
-        with self._tx() as db:
-            v = self._view(db, task_id)
-            _require(v["state"] == "CLAIMED" and v["epoch"] == epoch,
-                     "cannot close spent, absent or stale fixture claim")
-            db.execute("UPDATE tasks SET state='QUEUED',revision=revision+1 WHERE task_id=?",
-                       (task_id,))
-            return self._view(db, task_id)
+        v = self._view(db, task_id)
+        _require(v["state"] == "CLAIMED" and v["epoch"] == epoch,
+                 "cannot close spent, absent or stale fixture claim")
+        db.execute("UPDATE tasks SET state='QUEUED',revision=revision+1 WHERE task_id=?",
+                   (task_id,))
+        return self._view(db, task_id)
 
     def arm(self, task_id, epoch):
         """Return True to one committed local winner, False on spent-epoch replay.
@@ -235,19 +261,24 @@ class Store:
         commands. True is not a transferable ticket, receiver-side fencing,
         proof of start, or authority to contact any real system.
         """
+        with self._tx() as db:
+            return self._arm_in(db, task_id, epoch)
+
+    def _arm_in(self, db, task_id, epoch):
+        """Internal fixture unit of work. Caller owns transaction and rollback."""
+        _require(db.in_transaction, "active fixture transaction required")
         _id(task_id)
         _epoch(epoch)
-        with self._tx() as db:
-            v = self._view(db, task_id)
-            _require(v["epoch"] == epoch, "stale fixture epoch")
-            if v["spent"]:
-                return False
-            self._must_be_open(db)
-            _require(v["state"] == "CLAIMED", "no active fixture claim")
-            self._must_have_free_slot(db, v["recipient"], task_id)
-            db.execute("UPDATE tasks SET state='UNKNOWN',revision=revision+1 WHERE task_id=?",
-                       (task_id,))
-            return True
+        v = self._view(db, task_id)
+        _require(v["epoch"] == epoch, "stale fixture epoch")
+        if v["spent"]:
+            return False
+        self._must_be_open(db)
+        _require(v["state"] == "CLAIMED", "no active fixture claim")
+        self._must_have_free_slot(db, v["recipient"], task_id)
+        db.execute("UPDATE tasks SET state='UNKNOWN',revision=revision+1 WHERE task_id=?",
+                   (task_id,))
+        return True
 
     def record_fact(self, task_id, fact, evidence_sha256):
         """Accept an immutable trusted fixture assertion, NOT verified remote evidence.
@@ -256,24 +287,29 @@ class Store:
         X=conflict. A late contradiction quarantines the recipient even if a
         second job is already claimed. It cannot undo an earlier simulated arm.
         """
+        with self._tx() as db:
+            return self._fact_in(db, task_id, fact, evidence_sha256)
+
+    def _fact_in(self, db, task_id, fact, evidence_sha256):
+        """Internal fixture unit of work. Caller owns transaction and rollback."""
+        _require(db.in_transaction, "active fixture transaction required")
         _id(task_id)
         _require(type(fact) is str and fact in _FACTS, "unsupported fixture fact")
         _sha(evidence_sha256)
-        with self._tx() as db:
-            v = self._view(db, task_id)
-            _require(v["spent"], "cannot report fixture evidence before arm")
-            seen = v["facts"]
-            if fact in seen:
-                _require(seen[fact] == evidence_sha256, "immutable fixture evidence")
-                return v
-            db.execute("INSERT INTO facts VALUES(?,?,?)", (task_id, fact, evidence_sha256))
-            labels = set(seen) | {fact}
-            if "X" in labels or {"C", "N"} <= labels:
-                state = "CONFLICT"
-            elif {"C", "E"} <= labels or {"N", "L"} <= labels:
-                state = "RELEASED"
-            else:
-                state = "UNKNOWN"
-            db.execute("UPDATE tasks SET state=?,revision=revision+1 WHERE task_id=?",
-                       (state, task_id))
-            return self._view(db, task_id)
+        v = self._view(db, task_id)
+        _require(v["spent"], "cannot report fixture evidence before arm")
+        seen = v["facts"]
+        if fact in seen:
+            _require(seen[fact] == evidence_sha256, "immutable fixture evidence")
+            return v
+        db.execute("INSERT INTO facts VALUES(?,?,?)", (task_id, fact, evidence_sha256))
+        labels = set(seen) | {fact}
+        if "X" in labels or {"C", "N"} <= labels:
+            state = "CONFLICT"
+        elif {"C", "E"} <= labels or {"N", "L"} <= labels:
+            state = "RELEASED"
+        else:
+            state = "UNKNOWN"
+        db.execute("UPDATE tasks SET state=?,revision=revision+1 WHERE task_id=?",
+                   (state, task_id))
+        return self._view(db, task_id)

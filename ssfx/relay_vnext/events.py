@@ -17,6 +17,7 @@ import re
 
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_:-]{0,95}", re.ASCII)
+_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}", re.ASCII)
 _DIGEST = re.compile(r"[0-9a-f]{64}", re.ASCII)
 _STAMP = re.compile(r"(?:0|[1-9][0-9]{0,11})", re.ASCII)
 _TAG = re.compile(r"v1,[A-Za-z0-9+/]{43}=", re.ASCII)
@@ -60,7 +61,7 @@ def _clock(value):
 def encode_pointer(pointer):
     """The signed payload contains no prompt, route, recipient, or authority."""
     _check(type(pointer) is Pointer and _matches(_ID, pointer.event_id)
-           and _matches(_ID, pointer.task_id) and _matches(_DIGEST, pointer.digest)
+           and _matches(_LABEL, pointer.task_id) and _matches(_DIGEST, pointer.digest)
            and type(pointer.revision) is int and 1 <= pointer.revision <= 2**53 - 1,
            "invalid_pointer")
     return json.dumps({"task_id": pointer.task_id, "revision": pointer.revision,
@@ -70,7 +71,7 @@ def encode_pointer(pointer):
 
 def _live(binding, now):
     _check(type(binding) is Binding and binding.active is True
-           and _matches(_ID, binding.recipient) and _clock(now)
+           and _matches(_LABEL, binding.recipient) and _clock(now)
            and _clock(binding.created_at) and _clock(binding.expires_at)
            and binding.created_at <= now < binding.expires_at, "inactive_binding")
     return encode_pointer(binding.pointer)
@@ -170,7 +171,7 @@ def fallback_decision(binding, candidate, recipient, *, now, ledger_pending, app
         match = encode_pointer(candidate) == expected
     except ValueError:
         return "stop"
-    if (not match or not _matches(_ID, recipient) or recipient != binding.recipient
+    if (not match or not _matches(_LABEL, recipient) or recipient != binding.recipient
             or ledger_pending is not True or previously_sent is not False):
         return "stop"
     age = now - binding.created_at
