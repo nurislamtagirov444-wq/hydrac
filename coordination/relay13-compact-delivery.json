@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "round": "RELAY13",
+  "manifest_commit": "f4c7f323bb1d346db2352ebba97ebd0033eef86e",
+  "release_proof_commit": "451119df3fc1d420cfd932328d0ab759c92da2b9",
+  "release_proof_blob": "c832300b03c0a9a5ccf8dec9c39308c75eebcc4a",
+  "journal_pin_commit": "d05308d13c9b2a7f66f44a60b978ba2d6d0b6b2a",
+  "send": {
+    "pr": 2,
+    "id": 8027015840,
+    "created_at": "2026-12-24T08:45:01Z",
+    "updated_at": "2026-12-24T08:45:01Z",
+    "readback_matches_exact_compact": true
+  },
+  "baseline": "SSFX/1 ASSIGN D1 → D3 | RELAY13 | intent_id relay13-worker-observation-audit-20261224-1339 | scope_blob 233c6c52acc4b9e95e987be269c978fff9f44e9f | source 9bfe646eb846f678035b8324a33949660bff3d54 | event a-D3-RELAY13-20261224-1339 | challenge D3-RELAY13-1339 | manifest https://github.com/nurislamtagirov444-wq/hydrac/blob/f4c7f323bb1d346db2352ebba97ebd0033eef86e/coordination/relay13-round.json | release proof https://github.com/nurislamtagirov444-wq/hydrac/blob/451119df3fc1d420cfd932328d0ab759c92da2b9/coordination/relay13-handoff-proof.json. Owner-approved one read-only audit. Verify pinned manifest, release proof and exact scope before executing; if missing or uncertain hold, do not substitute/retry. D1 chief; dedicated controller only, requested Astra6.2 ultra where supported, actual accepted/returned, backend UNKNOWN. Return one ACK+RESULT in PR4. Full task contract: {\"intent_id\":\"relay13-worker-observation-audit-20261224-1339\",\"project\":\"nurislamtagirov444-wq/hydrac\",\"source_base\":\"9bfe646eb846f678035b8324a33949660bff3d54\",\"scope\":\"Perform ONE read-only audit of a frozen public observation snapshot before RELAY12 results, and propose the exact sanitized updated snapshot. Do not write, alter roster, send additional messages, call models, install, grant permissions, create accounts or ping anyone.\",\"snapshot\":{\"revision\":\"a29fc92e16a9e1f99cb7e9ab60036b54788b927c\",\"path\":\"coordination/worker-observation.json\",\"blob\":\"883787fef529774002b191bbfeae670a97f33b94\"},\"work_cutoff\":\"2026-12-24T08:39:04Z\",\"expected_records\":{\"D1\":{\"kind\":\"ci_run\",\"id\":\"51546447036\",\"artifact_id\":\"17752605518\",\"source\":\"3b26935fe5c460738616219a6889802c5c38c5f0\"},\"D2\":{\"kind\":\"work_result\",\"id\":\"8026595195\",\"expected_event\":\"a-D2-RELAY12-20261224-1324\",\"source\":\"c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908\"},\"D3\":{\"kind\":\"work_result\",\"id\":\"8026568376\",\"expected_event\":\"a-D3-RELAY12-20261224-1324\",\"source\":\"c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908\"},\"D4\":{\"kind\":\"work_result\",\"id\":\"8026607208\",\"expected_event\":\"a-D4-RELAY12-20261224-1324\",\"source\":\"c6a0e1b9a2bc3645b2f3c0ae386a347a6038a908\"}},\"scope_contract\":\"Retain original status_receipt PING IDs and actual server timestamps, controller flags local_return_verified only D1/reported_return D2-D4, identity_verified=false,live_telemetry=false,active_workers=null, distinguish work vs status. Verify every exact public evidence id/source/server created_at, refuse edited or conflicting data, D1 CI timestamp artifact creation not job completion. Set proposed generated_at=work_cutoff; ignore later receipts. Return only normalized snapshot JSON + short factual proof links; no real identity/wake/active/token claim.\",\"acceptance\":\"Exact schema ssfx.worker_observation.v1; four exact roles/order, prior snapshot pinned, positive canonical IDs, 40-char sha, all observed timestamp <= cutoff; no arbitrary links/body/private data; 4 work evidence pointers +3 unchanged status; no write, no actual provider calls; unknown/blocked explicitly. Exactly one ACK+RESULT in PR4.\"}.",
+  "compact": "SSFX/1 ASSIGN D1 → D3 | RELAY13 | intent_id relay13-worker-observation-audit-20261224-1339 | scope_blob 233c6c52acc4b9e95e987be269c978fff9f44e9f | source 9bfe646eb846f678035b8324a33949660bff3d54 | event a-D3-RELAY13-20261224-1339 | challenge D3-RELAY13-1339 | manifest https://github.com/nurislamtagirov444-wq/hydrac/blob/f4c7f323bb1d346db2352ebba97ebd0033eef86e/coordination/relay13-round.json | release proof https://github.com/nurislamtagirov444-wq/hydrac/blob/451119df3fc1d420cfd932328d0ab759c92da2b9/coordination/relay13-handoff-proof.json. Owner-approved one read-only audit: perform exact manifest work_item/acceptance only; verify both pins and scope before executing, else HOLD, no substitution/retry. D1 chief; dedicated controller only, requested Astra6.2 ultra where supported, actual accepted/returned, backend UNKNOWN. One ACK+RESULT in PR4.",
+  "utf8_bytes": {
+    "baseline": 3027,
+    "compact": 857,
+    "manifest": 8655,
+    "proof": 1835,
+    "baseline_with_mandatory_docs": 13517,
+    "compact_with_mandatory_docs": 11347
+  },
+  "measurement_limit": "No task clarifications or additional task-context reads yet measured; common audit evidence separate; no tokens/cost/identity inference. No retry on unknown."
+}
