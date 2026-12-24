@@ -1,0 +1,12 @@
+{
+  "round": "ASTRA63-Z3",
+  "source": "df950aa99248fff393f84d55f4dd654476f86d94",
+  "previous_report": "bcbd158d7d57a3d4e2197be848044dc3fc9d5fdc",
+  "deadline_utc": "2026-12-24T10:40:00Z",
+  "roles": {
+    "D2": "Audit existing source for a reusable two-phase receipt validator (assignment/early/result exact event/challenge/pins, unedited chronology, HOLD, duplicate). Identify exact module/tests or one precise missing boundary; propose minimal additive implementation only if missing. No code change this round.",
+    "D3": "Consolidate existing HEALTHFAST and ASTRA63-Z1/Z2 actual receipts into concise evidence table; verify server timestamps and source/challenge pairing from exact original/early/result. No new ping or screenshot.",
+    "D4": "Independently challenge two-phase protocol: edited/replayed result, mismatched pin, duplicate result, expired or unknown HOLD, shared login versus identity. Check existing implementation/test coverage and identify only genuine gaps. No code change."
+  },
+  "scope": "Existing evidence and source read-only. Same own idle cloud high (D2 xhigh if complex and supported), one useful turn. Controller oversight, no provider calls, branch writes, extra pings, permissions, external account activity, G1–G5. No automatic fallback/retry."
+}
