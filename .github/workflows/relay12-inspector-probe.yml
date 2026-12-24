@@ -1,0 +1,158 @@
+name: Relay independent Inspector compatibility
+on:
+  push:
+    branches: [ss/relay12-d1-inspector-preflight]
+    paths: [.github/workflows/relay12-inspector-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.repository == 'nurislamtagirov444-wq/hydrac' && github.ref == 'refs/heads/ss/relay12-d1-inspector-preflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 10a33fc8eeaf5c2f291bbceffb2cde88d89c8127
+          path: relay
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: modelcontextprotocol/inspector
+          ref: 635d44578c626287ecc31344199f28aaa1372c36
+          path: inspector-upstream
+          persist-credentials: false
+      - name: Verify and install pinned public Inspector dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(id -u)" -ne 0
+          test "$(git -C relay rev-parse HEAD)" = 10a33fc8eeaf5c2f291bbceffb2cde88d89c8127
+          test "$(git -C inspector-upstream rev-parse HEAD)" = 635d44578c626287ecc31344199f28aaa1372c36
+          test "$(git hash-object inspector-upstream/package.json)" = e7cec21bafd2f55977b9b2edd736fc40d999b75b
+          test "$(git hash-object inspector-upstream/package-lock.json)" = 12febe1027cc39216699031aeca0801ee35a98bd
+          test "$(node --version)" = v22.23.5
+          work=$(realpath "$(mktemp -d "$RUNNER_TEMP/relay-inspector.XXXXXX")")
+          echo "PROBE_WORK=$work" >> "$GITHUB_ENV"
+          mkdir "$work/home" "$work/deps" "$work/dist"
+          cp inspector-upstream/package{,-lock}.json "$work/deps/"
+          env -i PATH=/usr/bin:/bin HOME="$work/home" curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 2113751 -o "$work/inspector.tgz" 'https://registry.npmjs.org/@modelcontextprotocol/inspector/-/inspector-2.20.0.tgz'
+          python3 -I -S -B - "$work" <<'PY'
+          import base64, hashlib, json, re, sys, tarfile
+          from pathlib import Path, PurePosixPath
+          root = Path(sys.argv[1])
+          data = (root / "inspector.tgz").read_bytes()
+          assert len(data) == 2113751
+          assert hashlib.sha256(data).hexdigest() == "6b7025dbfbc8ac6618277d5a96f2c574adce1c418ab4e30eb5d741a408d78bc4"
+          sri = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+          assert sri == "sha512-W2RnkdpvZ+24DNKp8W2mR/pMSBhysDuy6XF/1WINLlnNtNmYow/81lrCPGQ2ACDUmxFvnI64XKQt5qR42OwO4g=="
+          with tarfile.open(root / "inspector.tgz", "r:gz") as archive:
+              members = archive.getmembers()
+              assert len(members) <= 4096
+              assert sum(m.size for m in members) <= 128 * 1024 * 1024
+              assert len(set(m.name for m in members)) == len(members)
+              for m in members:
+                  p = PurePosixPath(m.name)
+                  assert not p.is_absolute() and p.parts[0] == "package"
+                  assert ".." not in p.parts
+                  assert m.isfile() or m.isdir()
+              archive.extractall(root / "dist", filter="data")
+          upstream = json.loads((root / "deps/package.json").read_text())
+          published = json.loads((root / "dist/package/package.json").read_text())
+          for field in ("name", "version", "bin", "engines", "dependencies"):
+              assert published[field] == upstream[field]
+          assert published["version"] == "2.20.0"
+          lock = json.loads((root / "deps/package-lock.json").read_text())
+          entries = [e for k,e in lock["packages"].items() if k and not e.get("dev",False)]
+          assert len(entries)==161
+          for entry in entries:
+              assert entry["resolved"].startswith("https://registry.npmjs.org/")
+              assert re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", entry["integrity"])
+          print("INSPECTOR_LOCK_VERIFIED "+json.dumps(dict(dependencies=len(entries),version=published["version"],tarball_sha256=hashlib.sha256(data).hexdigest(),source_githead_attested=False),sort_keys=True))
+          PY
+          nodepath="$(dirname "$(command -v node)"):/usr/bin:/bin"
+          (
+            cd "$work/deps"
+            env -i PATH="$nodepath" HOME="$work/home" npm_config_registry=https://registry.npmjs.org/ npm_config_userconfig=/dev/null npm_config_globalconfig=/dev/null npm_config_cache="$work/cache" npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+          )
+          ln -s "$work/deps/node_modules" "$work/dist/package/node_modules"
+      - name: Actual modern Inspector calls in isolated namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$PROBE_WORK"
+          relay="$(realpath relay)"
+          nodebin="$(command -v node)"
+          mkdir "$work/probe-home" "$work/tmp"
+          cat >"$work/probe.py" <<'PY'
+          import hashlib, json, os, subprocess, sys
+          from pathlib import Path
+          work, repo, node = map(Path, sys.argv[1:])
+          assert os.getuid() != 0
+          sys.path.insert(0, str(repo))
+          sys.path.insert(0, str(repo / "tests"))
+          from tools import relay_fixture_export as export
+          from test_relay_vnext_launcher_package import CHILD, _fixture_rows
+          archive = work / "archive/relay-fixture.zip"
+          digest = export.build(repo, archive)
+          assert digest == "61a4987e2eaacd8e921b639abdee6494b8286e62115e19a894678241ccbbc9ab"
+          sources = export.verify(archive)
+          extracted = work / "extracted"
+          extracted.mkdir()
+          for name, value in sources.items():
+              dest = extracted / name
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              with dest.open("xb") as f:
+                  f.write(value)
+          profile = "relay-readonly-fixture-v1"
+          fixture = work / "relay-fixture-inspector"
+          launcher = [sys.executable, "-I", "-S", "-B", "-u", "-c", CHILD, str(extracted)]
+          subprocess.run(launcher + ["init", profile, str(fixture)], cwd=extracted, timeout=15, check=True, capture_output=True)
+          before = _fixture_rows(fixture)
+          cli = work / "dist/package/clients/launcher/build/index.js"
+          def probe(member, method, args=(), expected=0):
+              p = subprocess.run(
+                  [str(node), str(cli), "--cli", "--protocol-era", "modern", "--stored-auth-only", "--quiet", "--format", "json", "--method", method, *args, "--", *launcher, "serve", profile, str(fixture), member],
+                  cwd=extracted, timeout=20, text=True, capture_output=True)
+              assert p.returncode == expected, (member, method, p.returncode, p.stderr[-500:])
+              result = json.loads(p.stdout)["result"]
+              if expected == 5:
+                  err = json.loads(p.stderr.strip().splitlines()[-1])
+                  assert err["error"]["code"] == "tool_is_error"
+              assert _fixture_rows(fixture) == before
+              return result
+          for member in ("worker-a", "worker-b"):
+              info = probe(member, "initialize")
+              assert info["protocolVersion"] == "2026-07-28"
+              tools = probe(member, "tools/list")["tools"]
+              assert sorted(t["name"] for t in tools) == ["relay_status", "relay_whoami"]
+              for t in tools:
+                  assert t["annotations"]["readOnlyHint"] is True
+              scope = {"project": "relay-demo", "queue": "local"}
+              who = probe(member, "tools/call", ["--tool-name", "relay_whoami", "--tool-args-json", json.dumps(scope)])
+              assert who["isError"] is False
+              assert who["structuredContent"]["subject"] == member
+              assert who["structuredContent"]["fixture_only"] is True
+              assert who["structuredContent"]["external_execution_verified"] is False
+              status = probe(member, "tools/call", ["--tool-name", "relay_status", "--tool-args-json", json.dumps(dict(scope, task="fixture-task"))], expected=0 if member == "worker-a" else 5)
+              if member == "worker-a":
+                  assert status["isError"] is False
+                  body = status["structuredContent"]
+                  assert (body["state"], body["revision"], body["held"], body["spent"]) == ("QUEUED",1,False,False)
+                  assert body["fixture_only"] is True
+                  assert body["external_execution_verified"] is False
+              else:
+                  assert status["isError"] is True
+                  assert "structuredContent" not in status
+                  assert status["content"] == [{"type": "text", "text": "Access denied or object unavailable."}]
+          assert export.verify(archive) == sources
+          assert {p.relative_to(extracted).as_posix():p.read_bytes() for p in extracted.rglob("*") if p.is_file()} == sources
+          print("INSPECTOR_GATE " + json.dumps(dict(passed=True,client="official Inspector 2.20.0",protocol="2026-07-28",archive_sha256=digest,inspector_processes=8,fixture_only=True,external_execution_verified=False),sort_keys=True))
+          PY
+          sudo -n /usr/bin/unshare --net --pid --mount-proc --fork --kill-child /bin/bash -euc '
+            /usr/sbin/ip link set lo up
+            test "$(/usr/sbin/ip -o link show | wc -l)" -eq 1
+            test -z "$(/usr/sbin/ip route show)"
+            exec /usr/bin/setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all --inh-caps=-all --ambient-caps=-all /usr/bin/env -i HOME="$3/probe-home" TMPDIR="$3/tmp" MCP_STORAGE_DIR="$3/probe-home" LANG=C.UTF-8 PATH="$(dirname "$5"):/usr/bin:/bin" /usr/bin/python3 -I -S -B "$3/probe.py" "$3" "$4" "$5"
+          ' _ "$(id -u)" "$(id -g)" "$work" "$relay" "$nodebin"
