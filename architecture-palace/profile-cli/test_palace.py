@@ -1,5 +1,6 @@
-import json, tempfile, subprocess, sys, unittest
+import json, tempfile, subprocess, sys, unittest, sqlite3
 from pathlib import Path
+from contextlib import closing
 PROGRAM=Path(__file__).with_name("palace.py")
 class CLI(unittest.TestCase):
     def setUp(self):
@@ -62,4 +63,41 @@ class CLI(unittest.TestCase):
     def test_no_execution(self):
         self.cli("select","a")
         self.assertFalse(self.cli("check","catalog","read")["executes"])
+    def test_expanded_grant_requires_reselect(self):
+        self.cli("select","a")
+        self.data["profiles"][0]["servers"]["catalog"].append("write");self.write()
+        self.cli("check","catalog","write",ok=False)
+        self.cli("select","a")
+        self.assertTrue(self.cli("check","catalog","write")["allowed"])
+    def test_mode_changed_requires_reselect(self):
+        self.cli("select","a");self.data["profiles"][0]["model"]="changed";self.write()
+        self.cli("status",ok=False)
+    def test_revocation_cannot_restore_without_select(self):
+        self.cli("select","a");self.data["profiles"][0]["servers"]={};self.write()
+        self.assertFalse(self.cli("check","catalog","read")["allowed"])
+        self.data["profiles"][0]["servers"]={"catalog":["read"]};self.write()
+        self.cli("check","catalog","read",ok=False)
+    def test_deep_json_generic_error(self):
+        self.config.write_text("["*2000+"0"+"]"*2000,encoding="utf-8")
+        err=self.cli("list",ok=False)
+        self.assertNotIn("Traceback",err)
+    def test_real_auth_plan_never_executes(self):
+        self.data["profiles"][0].update(provider="example",auth="api_key",credential_ref="env:EXAMPLE_KEY")
+        self.write();self.cli("select","a")
+        r=self.cli("check","catalog","read")
+        self.assertFalse(r["executes"]);self.assertEqual(r["execution"],"disabled")
+    def test_corrupt_state_multiple_rows(self):
+        db=self.root/"state.sqlite3"
+        with closing(sqlite3.connect(db)) as c, c:
+            c.execute("CREATE TABLE selection(slot INTEGER,profile_id TEXT,namespace TEXT,mode_pin TEXT,grants_pin TEXT)")
+            c.executemany("INSERT INTO selection VALUES(1,?,?,NULL,NULL)",[("a","x"),("b","y")])
+        self.cli("status",ok=False)
+    def test_legacy_state_requires_reselect(self):
+        db=self.root/"state.sqlite3"
+        with closing(sqlite3.connect(db)) as c, c:
+            c.execute("CREATE TABLE selection(slot INTEGER PRIMARY KEY,profile_id TEXT NOT NULL,namespace TEXT NOT NULL)")
+            c.execute("INSERT INTO selection VALUES(1,'a','legacy')")
+        self.cli("status",ok=False)
+        self.assertEqual(self.cli("select","a")["id"],"a")
+        self.assertEqual(self.cli("status")["id"],"a")
 if __name__=="__main__": unittest.main()
