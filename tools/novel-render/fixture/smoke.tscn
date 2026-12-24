@@ -1,0 +1,63 @@
+[gd_scene load_steps=8 format=3]
+
+[sub_resource type="Environment" id="Studio"]
+background_mode = 1
+background_color = Color(0.055, 0.075, 0.11, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.82, 0.87, 0.95, 1)
+ambient_light_energy = 0.45
+
+[sub_resource type="StandardMaterial3D" id="Slate"]
+albedo_color = Color(0.29, 0.34, 0.39, 1)
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Clay"]
+albedo_color = Color(0.86, 0.23, 0.075, 1)
+roughness = 0.78
+
+[sub_resource type="StandardMaterial3D" id="Jade"]
+albedo_color = Color(0.07, 0.7, 0.48, 1)
+roughness = 0.4
+
+[sub_resource type="BoxMesh" id="Floor"]
+material = SubResource("Slate")
+size = Vector3(6, 0.2, 4)
+
+[sub_resource type="BoxMesh" id="Box"]
+material = SubResource("Clay")
+size = Vector3(1.35, 1.4, 1.2)
+
+[sub_resource type="SphereMesh" id="Sphere"]
+material = SubResource("Jade")
+radius = 0.82
+height = 1.64
+radial_segments = 32
+rings = 16
+
+[node name="RenderSmoke" type="Node3D"]
+
+[node name="World" type="WorldEnvironment" parent="."]
+environment = SubResource("Studio")
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.1, 0)
+mesh = SubResource("Floor")
+
+[node name="ClayBox" type="MeshInstance3D" parent="."]
+position = Vector3(-1.05, 0.7, 0.15)
+rotation_degrees = Vector3(0, 22, 0)
+mesh = SubResource("Box")
+
+[node name="JadeSphere" type="MeshInstance3D" parent="."]
+position = Vector3(1.02, 0.82, -0.3)
+mesh = SubResource("Sphere")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-52, -32, 0)
+light_energy = 1.0
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 2.45, 6.4)
+rotation_degrees = Vector3(-14, 0, 0)
+fov = 43.0
+current = true
