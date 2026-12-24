@@ -1,0 +1,21 @@
+# Multibrain Quality Harness v1 — implementation plan
+Goal: make quality, planning and real-use acceptance first-class gates of the existing SS-FX process. A passing build is not sufficient product acceptance. No new dispatcher, task database, credentials, background service or authority.
+
+## Design (frozen candidate)
+- INTAKE / G0: derive goal, non-goals, constraints, assumptions, target environment, design direction/reference and measurable acceptance criteria. Compare at least two feasible approaches for substantial work; record selected option and trade-offs. Reuse existing code before introducing another subsystem. Pin source baseline. Define work ownership, dependencies, budgets and recovery. Critical uncertainty blocks; reversible assumptions are recorded.
+- PLAN REVIEW / G1: independent controller or reviewer challenges missing requirements, conflicting paths, cycles, scope creep and expensive duplication. No code change before a frozen plan digest and a distinct review record on that digest. The review does not grant authorization; existing SS-FX gates, journal, STOP, UNKNOWN and CAS remain authoritative.
+- IMPLEMENT / G2: smallest vertical slice first; for visual products inspect an actual rendered slice before scaling. Test behavior, integrate along dependency order, review diffs independently. Replan affected tasks on material changes; stale plan proof cannot pass.
+- ACCEPT / G3: exact source and artifact hashes; mandatory criteria plus two distinct complete real user flows, including recovery/alternate valid inputs, third on critical-path change (flag in build record); verify on target, not fixture pretending to be target. Visual criteria require actual render evidence and a reviewer, not concept art or texture size. Evidence identifies expected/actual, run ID, kind, environment, checked source, artifact, observer, timestamp and artifact pointer. Known FAIL/P0/P1 overrides missing proof. Missing proof is PARTIAL. No blanket waiver; any approved noncritical exception stays non-full. Never count duplicates as independent.
+- POST: one canonical report links to source, artifact, runs, defects, deferred decisions and next action. No 100% on partial; no claims about runtime identity or model beyond evidence.
+
+## Implementation scope
+Use existing `ssfx` package and standards. Add pure `ssfx/quality_harness.py`, tests `tests/test_quality_harness.py`, docs and existing private SS workflow skill integration. No runtime network dispatch or platform permission handling. A CLI may read explicit JSON and emit verdict for human/CI. Do not edit historical numbered tasks or change existing dispatch rules. Validate plan topology and write path overlaps, scope and exact digest, distinct review, required evidence categories, exact artifact/environment, two/three real run IDs, and known defects. Output locally computed structural decision, not attested human judgement. Reviewers must inspect provenance and artifacts before declaring actual quality. Add negative regression examples: headless-only visual, mock as real, duplicates, wrong source/artifact, stale review, conflicting writes, cyclic dependency, self-review, missing real runs, P1 known failure, malformed inputs.
+
+## Acceptance
+1. At least one real test command executes named positive/negative cases; existing suite should be run where available.
+2. Frozen contract and exact source references; review checks logic and integration without self-attestation.
+3. Existing SS workflow updated in place; rollout to other Dot accounts requires an actual acknowledgement, not presumed install.
+4. Demonstrate using a counterexample analogous to a graphics complaint: builds/unit tests pass yet actual visual proof absent => PARTIAL; actual critical visual defect => FAIL.
+5. The validator does not claim independent identity, actual user/UI observation, actual deployment or permission. No unsupported model/budget assertion.
+
+References: [Claude Code common workflows](https://code.claude.com/docs/en/common-workflows), [OpenAI Codex ExecPlans](https://developers.openai.com/cookbook/articles/codex_exec_plans), [Codex workflow iteration](https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex). Design independently synthesized; not an implementation of either vendor's internal harness.
