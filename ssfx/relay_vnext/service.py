@@ -9,12 +9,13 @@ replay) is a historical task snapshot, never a launch permit.
 import hashlib
 import json
 import re
+import secrets
 
 from .security import (
     Assignment, Grant, HostIdentity, SecurityError, authorize, decode_request,
     _identifier, _integer, _require,
 )
-from .store import Store, RelayError
+from .store import Store, RelayError, _HELD, _SPENT
 
 _ROLES = frozenset({"owner","coordinator","worker","observer","reviewer","adapter"})
 _SHA = re.compile(r"[0-9a-f]{64}", re.ASCII)
@@ -22,7 +23,10 @@ _FIELDS = {
     "submit": {"approval_id","task_id","recipient","digest"},
     "claim": set(), "report.arm": {"epoch"},
     "report.receipt": {"fact","evidence_sha256"}, "status": set(),
+    "whoami": set(), "inbox": {"limit"},
 }
+_CURSOR = re.compile(r"[0-9a-f]{32}", re.ASCII)
+_CURSOR_CAP = 64
 _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS service_grants (
       subject TEXT NOT NULL, project TEXT NOT NULL, queue TEXT NOT NULL,
@@ -42,6 +46,13 @@ _SCHEMA = (
       subject TEXT NOT NULL, project TEXT NOT NULL, queue TEXT NOT NULL, method TEXT NOT NULL,
       key TEXT NOT NULL, digest TEXT NOT NULL, reply TEXT NOT NULL,
       PRIMARY KEY(subject,project,queue,method,key))""",
+    """CREATE TABLE IF NOT EXISTS service_cursors (
+      token TEXT PRIMARY KEY NOT NULL,
+      subject TEXT NOT NULL, project TEXT NOT NULL, queue TEXT NOT NULL,
+      role TEXT NOT NULL, epoch INTEGER NOT NULL,
+      page_size INTEGER NOT NULL CHECK(page_size BETWEEN 1 AND 50),
+      last_task TEXT NOT NULL,
+      UNIQUE(subject,project,queue,role,epoch,page_size,last_task))""",
 )
 
 
@@ -57,6 +68,14 @@ def _json(obj):
 def _payload(method, value):
     _require(type(value) is dict, "invalid_payload")
     payload = dict(value)
+    if method == "inbox":
+        _require(payload.keys() in ({"limit"},{"limit","cursor"})
+                 and type(payload["limit"]) is int and 1 <= payload["limit"] <= 50,
+                 "invalid_payload")
+        if "cursor" in payload:
+            _require(type(payload["cursor"]) is str and _CURSOR.fullmatch(payload["cursor"]),
+                     "invalid_payload")
+        return payload
     _require(payload.keys() == _FIELDS[method], "invalid_payload")
     if method == "submit":
         _require(all(_identifier(payload[k]) for k in ("approval_id","task_id","recipient"))
@@ -109,6 +128,72 @@ def _invalidate_claims(store, db, subject, project, queue):
         db.execute("DELETE FROM service_claims WHERE task=?", (task,))
 
 
+def _clear_cursors(db, scope):
+    db.execute("DELETE FROM service_cursors WHERE subject=? AND project=? AND queue=?", scope)
+
+
+def _inbox(db, grant, data):
+    """Only submitted fixture status rows, filtered before counting/pagination.
+
+    The one-use handle conveys no authority. The caller has already checked a
+    current exact grant; each continuation rechecks binding against that grant.
+    No immutable snapshot across pages is promised: read current scoped rows.
+    """
+    limit = data["limit"]
+    scope = (grant.subject, grant.project, grant.queue, grant.role, grant.epoch)
+    binding = (*scope,limit)
+    token = data.get("cursor")
+    last = ""
+    if token is not None:
+        row = db.execute("""SELECT subject,project,queue,role,epoch,page_size,last_task
+                            FROM service_cursors WHERE token=?""", (token,)).fetchone()
+        _require(row is not None and tuple(row)[:-1]==binding, "denied")
+        last = row["last_task"]
+
+    # Every row must be actually submitted and pinned to the same approval.
+    # This lists assigned review-task statuses, not accepted results or a live review queue.
+    query = """SELECT t.task_id,t.state,t.epoch,t.revision FROM service_assignments a
+                JOIN tasks t ON t.task_id=a.task
+                JOIN approvals g ON g.task_id=a.task AND g.approval_id=a.approval_id
+                AND g.digest=a.digest AND g.recipient=a.worker
+                WHERE a.project=? AND a.queue=? AND a.task>?"""
+    params = [grant.project, grant.queue, last]
+    if grant.role == "worker":
+        query += " AND a.worker=?"
+        params.append(grant.subject)
+    elif grant.role == "reviewer":
+        query += " AND a.reviewer=?"
+        params.append(grant.subject)
+    else:
+        _require(grant.role == "coordinator", "denied")
+    query += " ORDER BY a.task LIMIT ?"
+    rows = db.execute(query, (*params,limit+1)).fetchall()
+    items = [dict(row,held=row["state"] in _HELD,spent=row["state"] in _SPENT)
+             for row in rows[:limit]]
+
+    # Consume only within the serialized cursor transaction; any exception
+    # rolls back both consumption and insertion. Reused page boundaries share
+    # a handle rather than producing unbounded persistent rows.
+    if token is not None:
+        db.execute("DELETE FROM service_cursors WHERE token=?", (token,))
+    next_token = None
+    if len(rows) > limit:
+        next_binding = (*binding,items[-1]["task_id"])
+        old = db.execute("""SELECT token FROM service_cursors WHERE subject=? AND project=?
+                            AND queue=? AND role=? AND epoch=? AND page_size=? AND last_task=?""",
+                         next_binding).fetchone()
+        if old is not None:
+            next_token = old["token"]
+        else:
+            count = db.execute("""SELECT COUNT(*) FROM service_cursors WHERE subject=?
+                                  AND project=? AND queue=?""", scope[:3]).fetchone()[0]
+            _require(count < _CURSOR_CAP, "cursor_limit")
+            next_token = secrets.token_hex(16)  # opaque fixture handle, not an auth token
+            db.execute("INSERT INTO service_cursors VALUES(?,?,?,?,?,?,?,?)",
+                       (next_token,*next_binding))
+    return {"items":items,"cursor":next_token}
+
+
 class FixtureService:
     def __init__(self, path):
         self._store = Store(path)
@@ -130,6 +215,7 @@ class FixtureService:
             _require(old is None or old.epoch < grant.epoch, "denied")
             if old is not None:
                 _invalidate_claims(self._store,db,*scope)
+                _clear_cursors(db,scope)
             db.execute("""
                 INSERT INTO service_grants VALUES(?,?,?,?,?,?)
                 ON CONFLICT(subject,project,queue) DO UPDATE SET
@@ -145,19 +231,21 @@ class FixtureService:
             _require(old is not None, "denied")
             if old.revoked:
                 return
-            _require(_integer(old.epoch+1,1), "denied")
+            # The maximum valid epoch must still be revocable. This terminal
+            # flag cannot be undone: configure_grant requires a higher safe epoch.
+            epoch = old.epoch+1 if _integer(old.epoch+1,1) else old.epoch
             _invalidate_claims(self._store,db,*scope)
-            db.execute("""UPDATE service_grants SET epoch=epoch+1,revoked=1
-                          WHERE subject=? AND project=? AND queue=?""", scope)
+            _clear_cursors(db,scope)
+            db.execute("""UPDATE service_grants SET epoch=?,revoked=1
+                          WHERE subject=? AND project=? AND queue=?""", (epoch,*scope))
 
     def seed_fixture(self, assignment, approval_id, digest):
         """Trusted local setup only. Nothing here confirms real account consent."""
         _require(type(assignment) is Assignment and _identifier(approval_id) and _sha(digest),
                  "denied")
         a = assignment
-        parties = (a.worker,a.observer,a.reviewer)
-        if a.adapter is not None:
-            parties += (a.adapter,)
+        # The implemented fixture route is armable only with a distinct adapter.
+        parties = (a.worker,a.observer,a.reviewer,a.adapter)
         _require(all(_identifier(x) for x in (a.project,a.queue,a.task,*parties))
                  and len(set(parties)) == len(parties), "denied")
         try:
@@ -186,10 +274,16 @@ class FixtureService:
         data = _payload(method,payload)
         _require(type(identity) is HostIdentity and _identifier(identity.subject), "denied")
         project, queue = request["project"], request["queue"]
-        task = data["task_id"] if method == "submit" else request["task"]
         try:
-            with self._store._tx(write=method != "status") as db:
+            with self._store._tx(write=method not in ("status","whoami")) as db:
                 grant = current_grant(db,identity.subject,project,queue)
+                if method in ("whoami","inbox"):
+                    authorize(request,identity=identity,grant=grant)
+                    if method == "whoami":
+                        return {"subject":grant.subject,"project":grant.project,
+                                "queue":grant.queue,"role":grant.role,"epoch":grant.epoch}
+                    return _inbox(db,grant,data)
+                task = data["task_id"] if method == "submit" else request["task"]
                 assignment = current_assignment(db,task)
                 authorize(request,identity=identity,grant=grant,assignment=assignment)
                 _require(assignment is not None and
