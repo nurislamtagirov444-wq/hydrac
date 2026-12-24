@@ -96,6 +96,9 @@ test('roster, order and inbox mapping are fixed, not inferred from array length'
   invalidAfter(s => { s.rows[3].active = true; }, 'extra row field');
   for (const controller of ['running', 'verified', '', true, null])
     invalidAfter(s => { s.rows[0].controller = controller; }, 'controller enum');
+  // D1 is the only locally verified controller; remote acknowledgments are reported only.
+  for (const n of [1, 2, 3])
+    invalidAfter(s => { s.rows[n].controller = 'local_return_verified'; }, 'remote local-return claim');
 });
 
 test('work and status evidence have distinct exact types and provenance fields', () => {
