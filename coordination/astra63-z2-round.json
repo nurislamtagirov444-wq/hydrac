@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "round": "ASTRA63-Z2",
+  "source_base": "16ab5164ae8eb67c0c65a83fec5d764380ece850",
+  "issued_at": "2026-12-24T10:03:00Z",
+  "deadline": "2026-12-24T10:30:00Z",
+  "goal": "Sequential Z2 current tool capability delta after scoped Z1 (actual real account/phone gate separately BLOCKED). Existing tools audit remains history. Only short evidence review of proven actual routes and gaps, no repeat broad catalogue/research, no writing or execution except harmless already-authorized reads. Existing own cloud High for each routine task; useful native reviewer if independent value, dedicated controller only; no fake slots or replacement. Owner immediate 🔥 for refusal/blocker and 20min silence alarm.",
+  "recipients": [
+    {
+      "dot": "D2",
+      "pr": 3,
+      "scope": "Native cloud GPT/Codex capability on your exact own account: supported model catalog high/xhigh, existing chat send/retrieve/read-only observed evidence, profile helper 45 tests and limits; no new live probe or costs. Up to 6 rows.",
+      "intent": "z2-capability-D2-20261224-1503",
+      "ack_event": "a-D2-Z2-ACK-20261224-1503",
+      "ack_challenge": "D2-Z2-ACK-1503",
+      "result_event": "a-D2-Z2-RESULT-20261224-1503",
+      "result_challenge": "D2-Z2-RESULT-1503",
+      "model": "gpt-6.3-astra",
+      "effort": "high"
+    },
+    {
+      "dot": "D3",
+      "pr": 2,
+      "scope": "GitHub/CI and current HQ/Android connector evidence: observable repo/read/write scopes, event delivery vs wake, real CI artifact and existing private HQ status only if authorized/readable; no deployment/phone/account access. Up to 6 rows.",
+      "intent": "z2-capability-D3-20261224-1503",
+      "ack_event": "a-D3-Z2-ACK-20261224-1503",
+      "ack_challenge": "D3-Z2-ACK-1503",
+      "result_event": "a-D3-Z2-RESULT-20261224-1503",
+      "result_challenge": "D3-Z2-RESULT-1503",
+      "model": "gpt-6.3-astra",
+      "effort": "high"
+    },
+    {
+      "dot": "D4",
+      "pr": 9,
+      "scope": "Independently assess current alternative connector/security capability evidence for GitHub/GitLab/Vercel Boards/Linear/MCP or other own exposed tools, one harmless read only if already authorized and needed. Explicit installed vs permitted vs verified; no private data, auth, paid calls/new resource, no repeating old inventory. Up to 6 rows.",
+      "intent": "z2-capability-D4-20261224-1503",
+      "ack_event": "a-D4-Z2-ACK-20261224-1503",
+      "ack_challenge": "D4-Z2-ACK-1503",
+      "result_event": "a-D4-Z2-RESULT-20261224-1503",
+      "result_challenge": "D4-Z2-RESULT-1503",
+      "model": "gpt-6.3-astra",
+      "effort": "high"
+    }
+  ],
+  "format": "One early READY/HOLD STATUS_ONLY with predeclared distinct event/challenge, intent, source, manifest pins; target≤60s. One final RESULT with same intent/pins, early ID, exact current rows capability|evidence|limits|owner_next_if_needed, requested/admitted/returned model metadata, actual backend UNKNOWN; no private IDs or personal records. D1 integrates one public-safe report, no branch writes by workers. No G1/G2–G5 query, paid API, winsetup or permission change. No automatic retry or substitute."
+}
