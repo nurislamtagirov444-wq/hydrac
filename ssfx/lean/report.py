@@ -5,6 +5,7 @@ from collections import Counter
 _WEIGHTS = {'D1': 20, 'D2': 40, 'D3': 20, 'D4': 20}
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}')
 _HOLD = {
+    'global_hold': 'общая остановка',
     'already_unknown': 'результат пока неизвестен',
     'already_blocked': 'задача приостановлена',
     'dependency_unfinished': 'сначала нужно закончить другую задачу',

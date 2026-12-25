@@ -41,6 +41,10 @@ def evaluate(request):
     advice = plan(request["snapshot"])
     metrics = summarize(request["records"])
     watch = decide(request["watch"])
+    if watch["action"] == "hold":
+        # A global stop takes precedence over every new proposal and card.
+        advice = dict(advice, proposals=[], holds=advice["holds"] + [
+            {"id": p["id"], "reason": "global_hold"} for p in advice["proposals"]])
     proposed = {p["id"]: p for p in advice["proposals"]}
     tasks = {t["id"]: t for t in request["snapshot"]["tasks"]}
     inputs = request["card_inputs"]

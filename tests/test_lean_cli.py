@@ -28,6 +28,23 @@ class CLI(unittest.TestCase):
         req["watch"]["unknown"]=True
         a=evaluate(req);self.assertEqual(a["advice"]["proposals"],[])
         self.assertEqual(a["watch"]["action"],"hold")
+    def test_global_holds_suppress_independent_proposals(self):
+        for update in ({"stop":True}, {"unknown":True}, {"last_health":1735144001},
+                       {"active_count":1,"deadline":None}):
+            with self.subTest(update=update):
+                req=request(); req["watch"].update(update)
+                out=evaluate(req)
+                self.assertEqual(out["watch"]["action"],"hold")
+                self.assertEqual(out["advice"]["proposals"],[])
+                self.assertEqual(out["advice"]["holds"],[
+                    {"id":"R1","reason":"global_hold"},{"id":"R2","reason":"global_hold"}])
+                self.assertEqual(out["cards"],[])
+    def test_global_hold_forbids_card_even_with_valid_scope(self):
+        req=request(); req["watch"]["stop"]=True
+        req["card_inputs"]=[{"public_ok":True,"task":{"id":"R1","goal":"Review operations",
+            "acceptance":"Return verified findings","constraints":["No external effect"],
+            "paths":["docs/review.md"],"evidence":["https://github.com/nurislamtagirov444-wq/hydrac/blob/"+SHA+"/README.md"],"privacy":"public"}}]
+        with self.assertRaises(ValueError): evaluate(req)
     def test_card_only_explicit_same_scope(self):
         req=request();req["card_inputs"]=[{"public_ok":True,"task":{"id":"R1","goal":"Review operations","acceptance":"Return verified findings","constraints":["No external effect"],"paths":["docs/review.md"],"evidence":["https://github.com/nurislamtagirov444-wq/hydrac/blob/"+SHA+"/README.md"],"privacy":"public"}}]
         ans=evaluate(req);self.assertEqual(len(ans["cards"]),1);self.assertFalse(ans["cards"][0]["draft"]["dispatch"])
