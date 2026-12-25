@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Multibrain · Штаб</title>
+<style>
+:root{--ink:#172137;--muted:#4b5970;--paper:#f0f3f9;--panel:#fff;--line:#dce4ef;--blue:#245ad1;--green:#00694a;--greenBg:#e2f5e9;--amber:#85500f;--amberBg:#fff1cf;--radius:21px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.48 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:1180px;margin:auto;padding:16px 16px 36px}header{color:#fff;background:#142b54;background:linear-gradient(130deg,#142746,#234b83);border-radius:24px;padding:24px 20px;position:relative;overflow:hidden}header::after{content:"";position:absolute;pointer-events:none;width:220px;height:220px;border-radius:50%;right:-118px;bottom:-134px;border:38px solid #ffffff0f}.brand{display:flex;align-items:center;gap:12px;letter-spacing:.07em;color:#dce9ff;font-weight:650;font-size:.81rem}.brand-mark{background:#ffffff24;border:1px solid #ffffff44;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;letter-spacing:0;font-size:1.04rem}h1{font-size:clamp(2rem,7vw,3rem);line-height:1.05;letter-spacing:-.04em;margin:19px 0 7px}header p{max-width:55ch;margin:7px 0;color:#e3ecff}.snapshot{display:inline-flex;gap:6px;align-items:center;margin-top:8px;padding:8px 11px;background:#ffffff1a;border-radius:10px;color:#fff;font-size:.86rem}h2{font-size:1.28rem;letter-spacing:-.018em;margin:0 0 12px}.eyebrow{font-size:.77rem;letter-spacing:.07em;font-weight:720;text-transform:uppercase;margin:0 0 9px;color:var(--muted)}.summary-grid{display:grid;grid-template-columns:1fr;gap:12px;margin:12px 0 25px}.summary-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:19px;box-shadow:0 8px 22px #142b5409}.summary-card.success{border-top:4px solid #2ba577}.summary-card.pending{border-top:4px solid #d59b28}.summary-card.next{border-top:4px solid #3971e6}.summary-card h2{line-height:1.23;margin:0 0 7px;font-size:1.22rem}.summary-card p:last-child{margin-bottom:0}.metric{font-size:2.55rem;font-weight:750;line-height:1.05;letter-spacing:-.035em;color:var(--green)}.metric-label{font-size:.86rem;color:var(--muted);margin:4px 0 10px}.note{font-size:.88rem;color:var(--muted)}header .note{color:#e4eeff}.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:12px 0}.section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.section-title h2{margin-bottom:0}.filter-bar{display:flex;flex-wrap:wrap;gap:7px;margin:13px 0}.filter{color:#34445f;background:#eef2f8;border:1px solid #dce5f1;border-radius:12px;min-height:44px;padding:9px 13px;font:inherit;font-size:.9rem;font-weight:620;cursor:pointer}.filter[aria-pressed=true]{color:white;background:#2359c9;border-color:#2359c9}.filter:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #7fa8f8;outline-offset:3px}.team-grid{display:grid;gap:10px;grid-template-columns:1fr}.dot-card{border:1px solid var(--line);border-radius:15px;padding:15px}.card-top{display:flex;gap:11px;align-items:center;justify-content:space-between}.dot-card h3{font-size:1.13rem;margin:0;white-space:nowrap;display:flex;align-items:center;gap:8px}.pill{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:5px 9px;font-size:.74rem;line-height:1.2;font-weight:690;text-align:center}.pill.green{background:var(--greenBg);color:var(--green)}.pill.amber{background:var(--amberBg);color:var(--amber)}.pill.blue{background:#e5edfc;color:#2154ad}.dot-card p{margin:9px 0 0}.dot-card details{margin-top:11px}details summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;color:var(--blue);font-weight:620;min-height:44px;list-style:none;padding:7px 0}details summary::-webkit-details-marker{display:none}details summary::after{content:"+";font-size:1.24rem;margin-left:10px}details[open] summary::after{content:"−"}details p{font-size:.9rem;color:var(--muted)}a{color:var(--blue);text-decoration-thickness:1px;text-underline-offset:2px;word-break:normal;overflow-wrap:anywhere}a.evidence{display:inline-flex;align-items:center;gap:4px;padding:10px 0;min-height:44px;font-weight:650;font-size:.91rem}ul.checks{margin:12px 0 2px;padding:0;list-style:none}ul.checks li{display:flex;align-items:flex-start;gap:12px;border-top:1px solid var(--line);padding:13px 0}ul.checks li:first-child{border-top:0;padding-top:0}ul.checks li:last-child{padding-bottom:0}.check-dot{width:26px;height:26px;flex:0 0 26px;display:grid;place-items:center;border-radius:8px;color:var(--green);background:var(--greenBg);font-weight:bold}.check-dot.pending{color:var(--amber);background:var(--amberBg)}.check-text strong{display:block;font-weight:680}.check-text span{display:block;color:var(--muted);font-size:.91rem;margin-top:3px}.bottom-tip{color:#dceaff;background:#1a3764;border-radius:var(--radius);padding:18px}.bottom-tip strong{color:#fff}.bottom-tip p{margin:4px 0 0}.foot{padding:9px 3px;color:var(--muted);font-size:.82rem}[hidden]{display:none!important}
+@media(min-width:620px){main{padding:24px}header{padding:30px}.summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.summary-card{padding:22px}.team-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:970px){main{padding:32px}.team-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.panel{padding:24px}.card-top{align-items:flex-start;flex-direction:column;gap:6px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main id="hq">
+<header id="snapshot">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">M</span> MULTIBRAIN / ШТАБ</div>
+  <h1>Единый штаб</h1>
+  <p>Одна команда. Четыре отдельных помощника. Один отчёт.</p>
+  <div class="snapshot" id="snapshot-date">◷ Снимок на 21:27 (UTC+5) 25.12.2026</div>
+  <p class="note">Это отчёт, а не живая панель управления. Данные не обновляются автоматически; кнопки ничего не запускают.</p>
+</header>
+
+<section class="summary-grid" id="decisions" aria-label="Три главных результата">
+  <article class="summary-card success" id="working-result">
+    <p class="eyebrow">01 / Результат</p>
+    <div class="metric" id="tests-count">125</div>
+    <p class="metric-label">проверок на Windows прошли</p>
+    <h2>Проверенная основа</h2>
+    <p>Новые правила распределения задач проверены на компьютере. Старые материалы сохранены.</p>
+    <p class="note">68 новых проверок, включая 5 проверок совместной работы частей; 57 прежних контрольных проверок.</p>
+  </article>
+  <article class="summary-card pending" id="unverified">
+    <p class="eyebrow">02 / Что осталось</p>
+    <h2>Готово не значит внедрено</h2>
+    <p>Ответ Д2 получен и сверен. Д3 и Д4 пока на паузе: нужно подтвердить, к какой текущей задаче относятся записи.</p>
+    <p class="note">Работа новой версии целиком с реальными аккаунтами пока не подтверждена.</p>
+  </article>
+  <article class="summary-card next" id="next-step">
+    <p class="eyebrow">03 / Следующий шаг</p>
+    <h2>Сначала проверить. Потом применять.</h2>
+    <p>Д1 собирает систему и проверяет, что помощники не делают одну и ту же работу дважды. Затем проверка на GitHub. Новый план сам не отправляет задания.</p>
+    <p class="note">Не покупать новые тарифы и не отдавать повторные команды, пока нет подтверждения.</p>
+  </article>
+</section>
+<section class="panel" id="team">
+  <div class="section-title"><h2>Четыре дота</h2><span class="note">По имеющимся записям</span></div>
+  <nav class="filter-bar" id="filters" aria-label="Показать помощников">
+    <button class="filter" type="button" data-filter="all" aria-pressed="true">Все</button>
+    <button class="filter" type="button" data-filter="verified" aria-pressed="false">Проверенный ответ</button>
+    <button class="filter" type="button" data-filter="pending" aria-pressed="false">Ждут проверки</button>
+  </nav>
+  <p id="filter-status" class="note" role="status">Показано 4 из 4.</p>
+  <div class="team-grid" id="dot-cards">
+    <article class="dot-card" id="dot-d1" data-status="pending">
+      <div class="card-top"><h3>Д1 <span class="note">главный</span></h3><span class="pill blue">Собирает</span></div>
+      <p>Соединяет проверенные части системы помощи.</p>
+      <details><summary>Что это значит</summary><p>Здесь принимаются запросы владельца, выбираются следующие шаги и собираются подтверждения.</p></details>
+    </article>
+    <article class="dot-card" id="dot-d2" data-status="verified">
+      <div class="card-top"><h3>Д2</h3><span class="pill green">Ответ сверен</span></div>
+      <p>Получена запись о результате. Связь с поручением проверена независимо.</p>
+      <details><summary>Доказательство</summary><p>Подтверждена логическая квитанция. Это не доказательство конкретной модели или общего расхода лимита.</p><a class="evidence" href="https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8071032159">Запись Д2 ↗</a></details>
+    </article>
+    <article class="dot-card" id="dot-d3" data-status="pending">
+      <div class="card-top"><h3>Д3</h3><span class="pill amber">На паузе</span></div>
+      <p>Сначала нужно связать ответ с текущей задачей.</p>
+      <details><summary>Почему ждём</summary><p>Это не означает поломку или отсутствие работы. Чтобы не тратить лимит зря, повтор пока не отправляем.</p><a class="evidence" href="https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8071000563">Запись Д3 ↗</a></details>
+    </article>
+    <article class="dot-card" id="dot-d4" data-status="pending">
+      <div class="card-top"><h3>Д4</h3><span class="pill amber">На паузе</span></div>
+      <p>Сначала нужно связать ответ с текущей задачей.</p>
+      <details><summary>Почему ждём</summary><p>Нельзя считать поручение выполненным без связи с той версией задачи, которая проверяется сейчас.</p><a class="evidence" href="https://github.com/nurislamtagirov444-wq/hydrac/pull/4#issuecomment-8071006667">Запись Д4 ↗</a></details>
+    </article>
+  </div>
+</section>
+<section class="panel" id="evidence">
+  <h2>Что проверено, а что пока нет</h2>
+  <ul class="checks">
+    <li><span class="check-dot" aria-label="Проверено">✓</span><div class="check-text"><strong>125 локальных проверок прошли</strong><span>Windows. Проверялись правила распределения, учёта и отчётности.</span></div></li>
+    <li><span class="check-dot" aria-label="Сохранено">✓</span><div class="check-text"><strong>Предыдущая версия сохранена</strong><span>Новую систему собираем отдельно. <a href="https://github.com/nurislamtagirov444-wq/hydrac/commit/ad8a3f61df0867e60f8e027f6f6910aa35f50b12">Открыть сохранённую версию ↗</a></span></div></li>
+    <li><span class="check-dot" aria-label="Сохранено">✓</span><div class="check-text"><strong>Обновлённый план зафиксирован</strong><span><a href="https://github.com/nurislamtagirov444-wq/hydrac/blob/67acd9dafdd93c4c6651ef7a930e29820db7ed08/docs/LEAN_PLAN_B.md">Что именно меняем ↗</a> · <a href="https://github.com/nurislamtagirov444-wq/hydrac/commit/c841e152b5ef55abb31000c9010c433a6c1cd149">Запись версии плана ↗</a></span></div></li>
+    <li><span class="check-dot pending" aria-label="Не проверено">…</span><div class="check-text"><strong>Проверки GitHub</strong><span>Итог по новой версии ещё не подтверждён.</span></div></li>
+    <li><span class="check-dot pending" aria-label="Не измерено">…</span><div class="check-text"><strong>Экономия лимитов</strong><span>Сокращаем повторные запросы и объём пересылаемого текста. Реальный расход подписок пока не измерен.</span></div></li>
+    <li><span class="check-dot pending" aria-label="Не проверено">…</span><div class="check-text"><strong>Внешний вид игры и телефон</strong><span>Нужны реальные кадры, прохождение игры, запуск на телефоне и оценка внешнего вида владельцем. Прошедшие тесты не доказывают качество графики.</span></div></li>
+  </ul>
+</section>
+<aside class="bottom-tip" id="owner-action">
+  <strong>Что делать владельцу?</strong>
+  <p>Продолжайте писать в этот дот. Одна команда здесь, вместо переключения между четырьмя чатами. Эта страница показывает итог, а не заменяет разговор.</p>
+</aside>
+<p class="foot">Снимок, не онлайн-мониторинг. Источники открываются только по ссылкам.</p>
+</main>
+<script>
+(function(){
+"use strict";
+var buttons=Array.from(document.querySelectorAll('#filters [data-filter]'));
+var cards=Array.from(document.querySelectorAll('#dot-cards .dot-card'));
+var status=document.getElementById('filter-status');
+buttons.forEach(function(b){
+b.addEventListener('click',function(){
+var selected=b.dataset.filter;
+var n=0;
+cards.forEach(function(c){var show=selected==='all'||c.dataset.status===selected;c.hidden=!show;if(show)n++;});
+buttons.forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
+status.textContent='Показано '+n+' из '+cards.length+'.';
+});
+});
+}());
+</script>
+</body>
+</html>

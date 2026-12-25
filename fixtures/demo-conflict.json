@@ -1,0 +1,96 @@
+{
+  "schema": "ssfx.lean.request.v1",
+  "snapshot": {
+    "schema": "ssfx.lean.plan.v1",
+    "source_sha": "67acd9dafdd93c4c6651ef7a930e29820db7ed08",
+    "max_parallel": 3,
+    "workers": [
+      {
+        "dot": "D1",
+        "status": "available",
+        "observed": true,
+        "assigned_points": 0,
+        "capacity_points": 10
+      },
+      {
+        "dot": "D2",
+        "status": "available",
+        "observed": true,
+        "assigned_points": 0,
+        "capacity_points": 10
+      },
+      {
+        "dot": "D3",
+        "status": "available",
+        "observed": true,
+        "assigned_points": 0,
+        "capacity_points": 10
+      },
+      {
+        "dot": "D4",
+        "status": "available",
+        "observed": true,
+        "assigned_points": 0,
+        "capacity_points": 10
+      }
+    ],
+    "tasks": [
+      {
+        "id": "demo-a",
+        "status": "queued",
+        "owner": "D2",
+        "allowed_dots": [
+          "D2"
+        ],
+        "privacy": "public",
+        "paths": [
+          "demo/level"
+        ],
+        "depends": [],
+        "points": 1
+      },
+      {
+        "id": "demo-b",
+        "status": "queued",
+        "owner": "D3",
+        "allowed_dots": [
+          "D3"
+        ],
+        "privacy": "public",
+        "paths": [
+          "demo/ui"
+        ],
+        "depends": [],
+        "points": 1
+      },
+      {
+        "id": "demo-c",
+        "status": "queued",
+        "owner": "D4",
+        "allowed_dots": [
+          "D4"
+        ],
+        "privacy": "public",
+        "paths": [
+          "demo/level/sound"
+        ],
+        "depends": [],
+        "points": 1
+      }
+    ]
+  },
+  "records": [],
+  "watch": {
+    "now": 1766673000,
+    "last_health": 1766670000,
+    "active_count": 1,
+    "event_id": "demo-event",
+    "seen_event_ids": [
+      "demo-event"
+    ],
+    "deadline": 1766672999,
+    "stop": false,
+    "unknown": false
+  },
+  "card_inputs": []
+}

@@ -1,0 +1,153 @@
+{
+  "schema": "ssfx.lean.request.v1",
+  "snapshot": {
+    "schema": "ssfx.lean.plan.v1",
+    "source_sha": "67acd9dafdd93c4c6651ef7a930e29820db7ed08",
+    "max_parallel": 4,
+    "workers": [
+      {
+        "dot": "D1",
+        "status": "busy",
+        "observed": true,
+        "assigned_points": 0,
+        "capacity_points": 0
+      },
+      {
+        "dot": "D2",
+        "status": "unknown",
+        "observed": false,
+        "assigned_points": 0,
+        "capacity_points": 0
+      },
+      {
+        "dot": "D3",
+        "status": "blocked",
+        "observed": true,
+        "assigned_points": 0,
+        "capacity_points": 0
+      },
+      {
+        "dot": "D4",
+        "status": "blocked",
+        "observed": true,
+        "assigned_points": 0,
+        "capacity_points": 0
+      }
+    ],
+    "tasks": [
+      {
+        "id": "LE-D2",
+        "status": "verified",
+        "owner": "D2",
+        "allowed_dots": [
+          "D2"
+        ],
+        "privacy": "public",
+        "paths": [
+          "docs/LEAN_OPERATIONS.md"
+        ],
+        "depends": [],
+        "points": 1
+      },
+      {
+        "id": "LE-D3",
+        "status": "blocked",
+        "owner": "D3",
+        "allowed_dots": [
+          "D3"
+        ],
+        "privacy": "public",
+        "paths": [
+          "docs/LEAN_HQ_ACCEPTANCE.md"
+        ],
+        "depends": [],
+        "points": 1
+      },
+      {
+        "id": "LE-D4",
+        "status": "blocked",
+        "owner": "D4",
+        "allowed_dots": [
+          "D4"
+        ],
+        "privacy": "public",
+        "paths": [
+          "docs/LEAN_SAFETY_REVIEW.md"
+        ],
+        "depends": [],
+        "points": 1
+      }
+    ]
+  },
+  "records": [
+    {
+      "id": "s8070986078",
+      "task_id": "LE-D2",
+      "dot": "D1",
+      "kind": "handoff",
+      "bytes": 1846,
+      "result_accepted": false
+    },
+    {
+      "id": "s8070986830",
+      "task_id": "LE-D3",
+      "dot": "D1",
+      "kind": "handoff",
+      "bytes": 1810,
+      "result_accepted": false
+    },
+    {
+      "id": "s8070987854",
+      "task_id": "LE-D4",
+      "dot": "D1",
+      "kind": "handoff",
+      "bytes": 1823,
+      "result_accepted": false
+    },
+    {
+      "id": "r8071000563",
+      "task_id": "LE-D3",
+      "dot": "D3",
+      "kind": "handoff",
+      "bytes": 1150,
+      "result_accepted": false
+    },
+    {
+      "id": "r8071004719",
+      "task_id": "LE-D2",
+      "dot": "D2",
+      "kind": "handoff",
+      "bytes": 810,
+      "result_accepted": false
+    },
+    {
+      "id": "r8071006667",
+      "task_id": "LE-D4",
+      "dot": "D4",
+      "kind": "handoff",
+      "bytes": 1364,
+      "result_accepted": false
+    },
+    {
+      "id": "r8071032159",
+      "task_id": "LE-D2",
+      "dot": "D2",
+      "kind": "work",
+      "bytes": 5524,
+      "result_accepted": true
+    }
+  ],
+  "watch": {
+    "now": 1798216020,
+    "last_health": 1798214400,
+    "active_count": 0,
+    "event_id": "8071032159",
+    "seen_event_ids": [
+      "8071032159"
+    ],
+    "deadline": null,
+    "stop": false,
+    "unknown": false
+  },
+  "card_inputs": []
+}
