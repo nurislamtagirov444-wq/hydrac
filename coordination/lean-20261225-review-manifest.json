@@ -1,0 +1,25 @@
+{
+  "schema": "ssfx.lean.review-manifest.v1",
+  "revision": "LEAN-20261225-B",
+  "canonical_base": "ad8a3f61df0867e60f8e027f6f6910aa35f50b12",
+  "work_base": "67acd9dafdd93c4c6651ef7a930e29820db7ed08",
+  "plan_blob": "0869ce46a525ec3e1dc3971d88ad1c4619652f80",
+  "issued_at": "2026-12-25T16:21:04Z",
+  "expires_at": "2026-12-25T17:21:04Z",
+  "reply_pr": 4,
+  "reservations": [
+    {
+      "scope_json": "{\"dot\":\"D2\",\"mailbox_pr\":3,\"intent\":\"leanB-D2-20261225-1621\",\"assign_event\":\"a-D2-LEANB-20261225-1621\",\"early_event\":\"e-D2-LEANB-20261225-1621\",\"early_challenge\":\"385c0d5517554ea3887bf06e34f8aff0\",\"result_event\":\"r-D2-LEANB-20261225-1621\",\"result_challenge\":\"d6910b8949fa4dbc8d5d4f8518454a59\",\"scope\":\"Review and propose the best operating workflow for a large project: plan, independent chunks, quality gates, delivery, handoff and recovery. Produce 5 concrete rules and one acceptance scenario. Read only the pinned public plans. Reply with concise findings and evidence; no code or settings changes.\",\"route\":\"native-dot only\",\"allowed_effects\":[\"read pinned public plans\",\"one early status and one final review in PR4\"],\"prohibited\":[\"provider calls\",\"Codex cloud turns\",\"account data\",\"write files or settings\",\"historical journal export\",\"payment\",\"retry or substitute\"],\"acceptance\":\"Independent useful review; exact pins; unedited server evidence; no claimed live identity, telemetry or runtime dispatch.\"}",
+      "scope_sha256": "b5aa3e686b07d37434e3c1a7f569c83cf95043f43b04a844d0425efd94c7462d"
+    },
+    {
+      "scope_json": "{\"dot\":\"D3\",\"mailbox_pr\":2,\"intent\":\"leanB-D3-20261225-1621\",\"assign_event\":\"a-D3-LEANB-20261225-1621\",\"early_event\":\"e-D3-LEANB-20261225-1621\",\"early_challenge\":\"14e6c1710980469e8cde2a41ba6c3181\",\"result_event\":\"r-D3-LEANB-20261225-1621\",\"result_challenge\":\"2d2a68f855494614b86a1cbf3de3470d\",\"scope\":\"Review the owner-facing HQ and event/deadline experience. Propose a simple visible status/card layout and 5 mobile usability/acceptance checks, avoiding fake control buttons. Read only pinned public plans. Reply with concrete findings; no code or settings changes.\",\"route\":\"native-dot only\",\"allowed_effects\":[\"read pinned public plans\",\"one early status and one final review in PR4\"],\"prohibited\":[\"provider calls\",\"Codex cloud turns\",\"account data\",\"write files or settings\",\"historical journal export\",\"payment\",\"retry or substitute\"],\"acceptance\":\"Independent useful review; exact pins; unedited server evidence; no claimed live identity, telemetry or runtime dispatch.\"}",
+      "scope_sha256": "ea08553e027dd755cd83475a9d5d86d14ed594a8a67c655f38a4352b15ffec5c"
+    },
+    {
+      "scope_json": "{\"dot\":\"D4\",\"mailbox_pr\":9,\"intent\":\"leanB-D4-20261225-1621\",\"assign_event\":\"a-D4-LEANB-20261225-1621\",\"early_event\":\"e-D4-LEANB-20261225-1621\",\"early_challenge\":\"1e9ea10073e34ee59e9502aaac5c6981\",\"result_event\":\"r-D4-LEANB-20261225-1621\",\"result_challenge\":\"95b18ff17e6243b6b2d06a5678aa6d6b\",\"scope\":\"Independently critique plan B for correctness, safety, and real acceptance gaps; list prioritized P0/P1 risks, mitigations and explicit unverified claims. Review pinned public plans only, do not implement or repeat other tasks. Reply with evidence; no code or settings changes.\",\"route\":\"native-dot only\",\"allowed_effects\":[\"read pinned public plans\",\"one early status and one final review in PR4\"],\"prohibited\":[\"provider calls\",\"Codex cloud turns\",\"account data\",\"write files or settings\",\"historical journal export\",\"payment\",\"retry or substitute\"],\"acceptance\":\"Independent useful review; exact pins; unedited server evidence; no claimed live identity, telemetry or runtime dispatch.\"}",
+      "scope_sha256": "50da063ba63105a46432282ebbd1dff19ee6e9493efae594f7e6c745c7160aec"
+    }
+  ],
+  "authority": "Owner requested coordinated project improvement; read-only reviews of pinned public plan only. Separate logical role labels and observed receipts, shared GitHub login is not independent identity. Not a provider dispatch grant. Historical journal unchanged. Hold on mismatched scope, prior unknown, lack of direct authorization or expiry, no retry."
+}
