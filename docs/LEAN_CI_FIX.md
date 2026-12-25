@@ -1,0 +1,3 @@
+# CI correction, not a cosmetic green
+Commit 708fa152b20e1ea8b5498480815e152b0e9fedf4 run 51815778411: Ubuntu job 160191001304 success; Windows job 160191001487 test suite passed but CLI entrypoint failed with UnicodeEncodeError in legacy codepage.
+Reproduced on winsetup with PYTHONIOENCODING=cp1252 (test failed), then configured stdout/stderr UTF-8 for real console streams, preserving StringIO tests. New regression passes and local full selected suite 126/126. The new GitHub revision needs its own CI result; previous Windows failure remains historical. This illustrates why local green alone is not final acceptance.

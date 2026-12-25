@@ -1,4 +1,4 @@
-import contextlib, copy, io, json, tempfile, unittest
+import contextlib, copy, io, json, tempfile, unittest, os, subprocess, sys
 from pathlib import Path
 from ssfx.lean.cli import evaluate, load_request, main
 
@@ -38,6 +38,14 @@ class CLI(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 p=Path(d)/"input.json";p.write_text(bad,encoding="utf-8")
                 with self.assertRaises(ValueError):load_request(p)
+    def test_cli_writes_utf8_even_with_legacy_console(self):
+        env=dict(os.environ, PYTHONIOENCODING='cp1252')
+        root=Path(__file__).resolve().parents[1]
+        result=subprocess.run([sys.executable,'-B','-m','ssfx.lean','fixtures/actual-review.json'],
+                              cwd=root,env=env,capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr.decode('ascii','replace'))
+        self.assertIn('Принято результатов:',result.stdout.decode('utf-8'))
+
     def test_missing_and_invalid_shape_safe_cli(self):
         req=request();req["secret_extra"]="do not echo this"; out=io.StringIO(); err=io.StringIO()
         with tempfile.TemporaryDirectory() as d:

@@ -63,6 +63,11 @@ def evaluate(request):
             "owner_report":render(advice,metrics,watch)}
 
 def main(argv=None):
+    # The owner report and machine output are UTF-8 even on Windows CI pipes.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="strict")
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) not in (1,2) or (len(args)==2 and args[1]!="--json"):
         print("Использование: python -m ssfx.lean INPUT.json [--json]",file=sys.stderr)
