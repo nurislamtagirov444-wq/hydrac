@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+state/
+vendor/
+proof/
+ci-evidence/
+*.zip
+routes.json
+catalog.json
+catalog_receipts.json
+mcp_scopes.json
+MCP-LOCAL-CONFIG.json
+*.env

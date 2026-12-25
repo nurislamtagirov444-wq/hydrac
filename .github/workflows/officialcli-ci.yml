@@ -1,0 +1,219 @@
+# Copy this file to .github/workflows/officialcli-ci.yml in the sanitized project root.
+# CI is intentionally fixture-only: no real provider login, credentials, API calls or model dispatch.
+name: OfficialCLI fixture verification
+
+"on":
+  push:
+    branches: [officialcli-v02-20261225]
+  pull_request:
+    branches: [officialcli-v02-20261225]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Fixture verification (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # v6 references resolved in the official Actions repositories; Node 24.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.13.12"
+          architecture: x64
+      - name: Install only test dependencies
+        run: |
+          python -m pip install --no-input --disable-pip-version-check -r ci_requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run fixture tests and actual MCP STDIO smoke in a clean temporary project
+        run: |
+          $code = @'
+          import hashlib
+          import json
+          import os
+          import platform
+          import shutil
+          import sqlite3
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          checkout = Path.cwd().resolve()
+          evidence = checkout / "ci-evidence"
+          evidence.mkdir(exist_ok=True)
+          # Never publish local account receipts, native binaries or state.
+          # The publish process must sanitize BEFORE pushing; this is a second check.
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          forbidden = [
+              p for p in tracked if p == "catalog_receipts.json"
+              or p.startswith(("state/", "vendor/", "delivery-v0.1/"))
+          ]
+          if forbidden:
+              raise SystemExit("Private/runtime paths must not be checked into CI source.")
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          versions = subprocess.check_output([sys.executable, "-m", "pip", "freeze"], text=True)
+          (evidence / "environment.txt").write_text(
+              "commit=" + commit + "\nplatform=" + platform.platform()
+              + "\npython=" + sys.version + "\nsqlite=" + sqlite3.sqlite_version
+              + "\n\nInstalled dependencies:\n" + versions, encoding="utf-8"
+          )
+          # Everything used by the tests is copied from source or generated here.
+          # No local routes.json, catalog.json, MCP scopes, receipts, data or outputs.
+          with tempfile.TemporaryDirectory(prefix="officialcli-ci-") as scratch:
+              base = Path(scratch).resolve()
+              stage = base / "cli"
+              work = base / "work"
+              tools = base / "fixture-tools"
+              home = base / "empty-home"
+              appdata = home / "appdata"
+              localdata = home / "localdata"
+              for path in (stage, work, tools, appdata, localdata):
+                  path.mkdir(parents=True, exist_ok=True)
+              for source in sorted(checkout.glob("*.py")):
+                  if source.is_symlink() or not source.is_file():
+                      raise SystemExit("Refusing redirected project source.")
+                  shutil.copyfile(source, stage / source.name)
+
+              # Deliberately inert and invalid as a PE binary. It permits planning
+              # validation on Windows but cannot execute a native provider.
+              exe = tools / "codex.exe"
+              exe.write_bytes(b"CI FIXTURE ONLY - not an executable")
+              fixtures = {
+                  "routes.json": {
+                      "codex": {
+                          "provider": "codex", "executable": str(exe),
+                          "sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+                          "version": "0.177.1",
+                      },
+                      "agy": {}, "claude": {},
+                  },
+                  "catalog.json": {
+                      "codex": {"gpt-6.2-astra": ["ultra"]},
+                      "agy": {}, "claude": {},
+                  },
+                  "mcp_scopes.json": {
+                      "workspaces": {
+                          "demo": {
+                              "path": str(work), "providers": ["codex"],
+                              "modes": ["read-only"], "allow_draft": True,
+                          },
+                      },
+                  },
+              }
+              for filename, document in fixtures.items():
+                  (stage / filename).write_text(json.dumps(document), encoding="utf-8")
+
+              # Never pass provider credentials or GitHub Actions runtime tokens
+              # to test subprocesses. Provider account homes are empty siblings.
+              allow = {
+                  "PATH", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC",
+                  "PATHEXT", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL",
+                  "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "OS",
+                  "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+              }
+              child_env = {k: os.environ[k] for k in os.environ if k.upper() in allow}
+              child_env.update({
+                  "HOME": str(home), "USERPROFILE": str(home),
+                  "APPDATA": str(appdata), "LOCALAPPDATA": str(localdata),
+                  "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1",
+                  "PYTHONNOUSERSITE": "1", "PYTHONUNBUFFERED": "1",
+              })
+
+              # Discover every unit-test module (including added v0.2 tests).
+              # Nine native-path positive controls are Windows-only. Excluding
+              # those exact tests on Linux avoids false positives from a different
+              # path rejection; all other integration tests still execute on Linux.
+              # Drift in these names fails the run rather than silently skipping.
+              test_code = """
+          import os
+          import unittest
+          import sys
+
+          def flatten(suite):
+              for item in suite:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from flatten(item)
+                  else:
+                      yield item
+
+          found = list(flatten(unittest.defaultTestLoader.discover(".", pattern="test_*.py")))
+          windows_only = {
+              "test_cli_integration.Integration.test_pure_plan_redacts_prompt_and_never_touches_auth_or_process",
+              "test_cli_integration.Integration.test_prompt_bom_and_plain_input_have_identical_canonical_digest",
+              "test_cli_integration.Integration.test_legacy_bom_digest_running_or_unknown_blocks_plain_prompt",
+              "test_cli_integration.Integration.test_invalid_plan_never_claims_or_launches",
+              "test_cli_integration.Integration.test_catalog_receipt_ttl_version_and_hash_gate",
+              "test_cli_integration.Integration.test_gpt63_astra_variants_require_newer_native_codex",
+              "test_cli_integration.Integration.test_workspace_cannot_touch_cli_state_or_contain_trusted_binary",
+              "test_cli_integration.Integration.test_bound_live_gate_requires_real_ordinary_subscription_window_and_codex",
+              "test_cli_integration.Integration.test_fresh_bound_account_model_effort_and_quota_revalidated",
+          }
+          found_ids = [t.id() for t in found]
+          if len(found_ids) != len(set(found_ids)) or len(found) < 140:
+              raise SystemExit("Incomplete or duplicate test discovery; investigate.")
+          if not windows_only <= set(found_ids):
+              raise SystemExit("Platform exclusion list has drifted: review affected tests.")
+          excluded = windows_only if os.name != "nt" else set()
+          for name in sorted(excluded):
+              print("NOT RUN on Linux: " + name + " (Windows native path required)")
+          selected = [t for t in found if t.id() not in excluded]
+          print(f"Discovered {len(found)}, selected {len(selected)}, platform exclusions {len(excluded)}.")
+          result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(selected))
+          print(f"Summary: ran={result.testsRun} skipped={len(result.skipped)} "
+                f"errors={len(result.errors)} failures={len(result.failures)}")
+          for test, reason in result.skipped:
+              print(f"SKIPPED {test.id()}: {reason}")
+          sys.exit(0 if result.wasSuccessful() and result.testsRun == len(selected) else 1)
+          """
+
+              def run_test(label, argv, timeout):
+                  try:
+                      proc = subprocess.run(argv, cwd=stage, env=child_env,
+                                            stdout=subprocess.PIPE,
+                                            stderr=subprocess.STDOUT,
+                                            timeout=timeout, check=False)
+                      output = proc.stdout
+                      status = proc.returncode
+                  except subprocess.TimeoutExpired as exc:
+                      output = (exc.stdout or b"") + b"\nTEST TIMEOUT\n"
+                      status = 124
+                  (evidence / (label + ".txt")).write_bytes(output)
+                  print(output.decode("utf-8", "replace"), flush=True)
+                  print(f"{label} exit={status}", flush=True)
+                  return status
+
+              unit = run_test("unit-integration", [sys.executable, "-B", "-c", test_code], 240)
+              # Real protocol initialization, listing, draft permissions and dry
+              # plan. Linux expects a deliberate native Windows route refusal.
+              # No provider process is launched on either OS.
+              mcp = run_test("mcp-stdio", [sys.executable, "-B", "test_mcp_stdio.py"], 60)
+              if unit != 0 or mcp != 0:
+                  raise SystemExit(1)
+          '@
+          $code | python -B -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Save fixture-only test evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: officialcli-fixture-${{ matrix.os }}
+          path: ci-evidence/*.txt
+          if-no-files-found: error
+          retention-days: 7
+

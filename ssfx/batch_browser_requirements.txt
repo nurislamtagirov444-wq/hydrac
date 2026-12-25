@@ -1,4 +1,0 @@
-# CPython 3.12 x86-64 on Ubuntu 24.04; wheel hashes from PyPI.
-# Runtime browser is Chromium headless shell revision 1260 for Playwright 1.66.1.
-playwright==1.66.1 --hash=sha256:e7914239af3b60589b8f6c19ee6fb04a9d65ee094d1be30e7e839f5e71440aa7
-greenlet==3.2.4 --hash=sha256:3b3812d8d0c9579967815af437d96623f45c0f2ae5f04e366de62a12d83a8fb0 --hash=sha256:c60a6d84229b271d44b70fb6e5fa23781abb5d742af7b808ae3f6efd7c9c60f6

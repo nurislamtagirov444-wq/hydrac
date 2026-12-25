@@ -1,0 +1,4 @@
+# Direct CI dependency versions verified on the original Python 3.13.12 host.
+# Transitive dependencies are resolved by pip; the workflow records pip freeze.
+mcp==1.29.0
+pywin32==312; sys_platform == "win32"
