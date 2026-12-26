@@ -1,0 +1,47 @@
+name: Check relay 17
+
+on:
+  workflow_dispatch:
+  issues:
+    types: [edited, closed, reopened, transferred, deleted]
+  push:
+    branches: [main]
+    paths:
+      - .agents/skills/relay-17/SKILL.md
+      - .github/scripts/check_relay17.py
+      - .github/scripts/test_relay17.py
+      - .github/workflows/relay-17.yml
+  pull_request:
+    paths:
+      - .agents/skills/relay-17/SKILL.md
+      - .github/scripts/check_relay17.py
+      - .github/scripts/test_relay17.py
+      - .github/workflows/relay-17.yml
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  verify:
+    if: github.repository == 'nurislamtagirov444-wq/hydrac' && (github.event_name != 'issues' || github.event.issue.number == 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Read the public skill and checks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .agents/skills/relay-17
+            .github/scripts
+      - name: Test the guide with synthetic issues
+        run: python3 -I -B .github/scripts/test_relay17.py
+      - name: Compare the live issue without printing its contents
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/17" |
+            python3 -I -B .github/scripts/check_relay17.py
